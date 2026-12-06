@@ -37,6 +37,10 @@ The contact form and operations portal **require** a configured Firebase Admin s
 
 Admin and customer sign-in use Firebase email/password. Admin access also requires an allowlisted email and a server-set Firebase admin claim. See [PASSWORD-LOGIN-SETUP.md](PASSWORD-LOGIN-SETUP.md) for preview setup, account migration, and acceptance checks. `OTP_HASH_SECRET` is still required to hash admin session identifiers.
 
+## Gatepass, scheduling and gifts
+
+See [db/PHASE6.md](db/PHASE6.md). The live storefront reads its WhatsApp number from the `shop_phone` setting; `config/contact.mjs` covers the footer, info pages and share card.
+
 ## Store contact and delivery policy
 
 Both stores use `SOKAL_BELA_PHONE` for calls and `SOKAL_BELA_WHATSAPP` for WhatsApp. The build also uses this config for the phone number on the social share card. The fresh store accepts orders of ₹200 or more and offers free delivery on ₹300+ within 5 km. The store handles inquiries 24/7 and confirms delivery timing individually. [Contact and delivery config](config/contact.mjs)

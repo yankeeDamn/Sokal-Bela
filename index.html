@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#1e5a28"><meta name="robots" content="index,follow">
-<title>Sokal Bela · Fresh Vegetables, Dairy & Delivery · Rampurhat</title>
+<title>Sokal Bela · Fresh Vegetables, Dairy, Eggs, Meat & Cakes · Rampurhat</title>
 <link rel="stylesheet" href="/phase2-preview/style.css"><link rel="stylesheet" href="/public/account.css"><link rel="canonical" href="https://sokal-bela.vercel.app/"></head>
 <body>
 <header class="top"><div class="top-inner">
@@ -11,10 +11,15 @@
   <button id="open-cart" class="cart-chip" type="button" data-go="cart">🛒 Cart <span id="badge">0</span></button>
 </div></header>
 <div class="delivery-banner" id="banner">Loading delivery information…</div>
+<aside id="gatepass-card" class="gatepass-card" aria-live="polite" hidden></aside>
 <nav class="tabs" aria-label="Shopping sections">
 <button type="button" class="tab active" data-go="vegetables">🥬 Vegetables<span lang="bn">শাকসবজি</span></button>
 <button type="button" class="tab" data-go="dairy">🥛 Dairy<span lang="bn">দুধ ও ঘি</span></button>
 <button type="button" class="tab" data-go="newspaper">📰 Newspaper<span lang="bn">খবরের কাগজ</span></button>
+<button type="button" class="tab" data-go="eggs">🥚 Eggs<span lang="bn">ডিম</span></button>
+<button type="button" class="tab" data-go="chicken">🍗 Chicken<span lang="bn">মুরগি</span></button>
+<button type="button" class="tab" data-go="mutton">🍖 Mutton<span lang="bn">খাসি</span></button>
+<button type="button" class="tab" data-go="cake">🎂 Cakes<span lang="bn">কেক</span></button>
 <button type="button" class="tab" data-go="pass">🌅 Morning Pass<span lang="bn">সকালের পাস</span></button>
 <button type="button" class="tab" data-go="kitchen">🍳 Kitchen<span lang="bn">রান্নাঘর</span></button>
 </nav>
@@ -32,15 +37,46 @@
 </section>
 <section id="dairy" class="screen panel"><h1>🥛 Dairy · দুধ, পনির ও ঘি</h1>
  <p>Fresh milk, paneer and ghee. Only products activated by the shop are shown.</p>
+ <label class="field">Search · খুঁজুন <input id="dairy-search" type="search" data-shelf-search="dairy" placeholder="Milk, দুধ, paneer…" autocomplete="off"></label>
+ <div id="dairy-categories" class="chips" aria-label="Categories"></div>
  <div id="dairy-grid" class="grid products" aria-live="polite"><p>Loading dairy products…</p></div>
  <div class="pass-cta"><div><h2>🌅 Morning Pass · সকালের ডেলিভারি</h2>
  <p>Get milk, ghee, paneer and your newspaper delivered every morning. Build one pass, pay online or on delivery, pause any time.</p></div>
  <button type="button" class="button amber" data-go="pass">Build my Morning Pass</button></div>
 </section>
 <section id="newspaper" class="screen panel"><h1>📰 Newspaper · খবরের কাগজ</h1>
- <p>Your paper at your door every morning with your milk. Choose papers, add them to a Morning Pass, and manage or pause the pass from your account.</p>
+ <p>Your paper at your door every morning with your milk. Add papers to a Morning Pass, or to your cart for chosen dates.</p>
+ <label class="field">Search · খুঁজুন <input id="newspaper-search" type="search" data-shelf-search="newspaper" placeholder="Anandabazar, আনন্দবাজার, English…" autocomplete="off"></label>
+ <div id="newspaper-categories" class="chips" aria-label="Categories"></div>
  <div id="newspaper-grid" class="grid products" aria-live="polite"><p>Loading newspapers…</p></div>
  <div class="pass-cta"><div><strong>Ready?</strong><p id="pass-draft-summary">Your pass is empty.</p></div><button type="button" class="button primary" data-go="pass">Open Morning Pass</button></div>
+</section>
+<section id="eggs" class="screen panel"><h1>🥚 Eggs · ডিম</h1>
+ <p>Fresh eggs by the pack.</p>
+ <label class="field">Search · খুঁজুন <input id="eggs-search" type="search" data-shelf-search="eggs" placeholder="Eggs, ডিম, duck…" autocomplete="off"></label>
+ <div id="eggs-categories" class="chips" aria-label="Categories"></div>
+ <div id="eggs-grid" class="grid products" aria-live="polite"><p>Loading…</p></div>
+</section>
+<section id="chicken" class="screen panel"><h1>🍗 Chicken · মুরগির মাংস</h1>
+ <p>Fresh cut chicken.</p>
+ <label class="field">Search · খুঁজুন <input id="chicken-search" type="search" data-shelf-search="chicken" placeholder="Curry cut, মুরগি, boneless…" autocomplete="off"></label>
+ <div id="chicken-categories" class="chips" aria-label="Categories"></div>
+ <div id="chicken-grid" class="grid products" aria-live="polite"><p>Loading…</p></div>
+</section>
+<section id="mutton" class="screen panel"><h1>🍖 Mutton · খাসির মাংস</h1>
+ <p>Fresh cut mutton.</p>
+ <label class="field">Search · খুঁজুন <input id="mutton-search" type="search" data-shelf-search="mutton" placeholder="Curry cut, খাসি…" autocomplete="off"></label>
+ <div id="mutton-categories" class="chips" aria-label="Categories"></div>
+ <div id="mutton-grid" class="grid products" aria-live="polite"><p>Loading…</p></div>
+</section>
+<section id="cake" class="screen panel"><h1>🎂 Cakes · কেক</h1>
+ <p>Birthday, anniversary and celebration cakes.</p>
+ <div class="gift-cta"><div><h2>🎁 Send Surprise Cake to Loved Ones</h2><p lang="bn">প্রিয়জনকে সারপ্রাইজ কেক পাঠান</p>
+ <p>Add a cake, then enter who receives it, your message and the date at checkout.</p></div>
+ <button type="button" class="button amber" data-gift-start>Send a surprise cake</button></div>
+ <label class="field">Search · খুঁজুন <input id="cake-search" type="search" data-shelf-search="cake" placeholder="Birthday, জন্মদিন, anniversary…" autocomplete="off"></label>
+ <div id="cake-categories" class="chips" aria-label="Categories"></div>
+ <div id="cake-grid" class="grid products" aria-live="polite"><p>Loading…</p></div>
 </section>
 <section id="pass" class="screen panel"></section>
 <section id="account" class="screen panel"></section>
@@ -55,7 +91,9 @@
  <div class="progress"><label for="free-progress">Delivery progress · ডেলিভারি</label><progress id="free-progress" max="500" value="0"></progress><p id="progress-msg"></p></div>
  <div class="totals"><div><span>Subtotal</span><strong id="subtotal">₹0</strong></div><div><span>Delivery charge</span><strong id="delivery-fee">₹0</strong></div><div class="grand"><span>Total</span><strong id="grand-total">₹0</strong></div></div>
  <p class="notice">Pay cash or UPI on delivery, or pay online at checkout when available. Below the free-delivery threshold, any applicable fee is shown at checkout.</p>
+ <div id="cart-schedule" class="schedule-box" hidden></div>
  <button type="button" id="checkout-go" class="button primary full" data-go="checkout">Proceed to Checkout</button>
+ <button type="button" id="weekly-go" class="button primary full" hidden>Continue to weekly plan · সাপ্তাহিক প্ল্যান</button>
 </section>
 <section id="checkout" class="screen panel"><button class="text-button" type="button" data-go="cart">← Back to cart</button><h1>🚚 Delivery Details · ডেলিভারি</h1><p id="checkout-policy"></p>
  <div class="checkout-summary" aria-live="polite">
@@ -64,13 +102,27 @@
  <div><span>Delivery charge</span><strong id="checkout-delivery-fee">₹0.00</strong></div>
  <div class="grand"><span>Total payable</span><strong id="checkout-grand-total">₹0.00</strong></div></div>
  <p id="checkout-delivery-note" class="checkout-delivery-note"></p>
+ <div id="checkout-schedule" class="schedule-summary"></div>
 </div>
  <form id="checkout-form" class="form-grid"><label class="field">Full name · নাম<input name="customerName" maxlength="120" required autocomplete="name"></label>
  <label class="field">Phone · ফোন<input name="phone" type="tel" inputmode="numeric" maxlength="12" pattern="[6-9][0-9]{9}" placeholder="10-digit mobile" required autocomplete="tel-national"></label>
  <label class="field wide">Address · ঠিকানা<textarea name="address" maxlength="500" rows="3" required></textarea></label>
  <label class="field">Pincode · পিনকোড<input name="pincode" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required placeholder="731224"></label>
- <label class="field">Delivery time · সময়<input name="deliverySlot" placeholder="Today 5–7 PM" maxlength="100" required></label>
+ <label class="field" id="slot-field">Delivery time · সময়<input name="deliverySlot" placeholder="Today 5–7 PM" maxlength="100" required></label>
  <label class="field wide">Notes (optional)<textarea name="notes" maxlength="500" rows="2"></textarea></label>
+ <label id="gift-toggle-row" class="wide gift-toggle" hidden><input type="checkbox" id="gift-toggle"> 🎁 This is a surprise gift for someone else · সারপ্রাইজ উপহার</label>
+ <fieldset id="gift-fields" class="wide gift-fields form-grid" hidden disabled><legend>🎁 Surprise Cake · সারপ্রাইজ কেক</legend>
+  <p class="wide">Your details above stay as the sender. The cake goes to this person.</p>
+  <label class="field">Recipient name · প্রাপকের নাম<input name="gift_recipientName" maxlength="120" required></label>
+  <label class="field">Recipient phone · ফোন<input name="gift_recipientPhone" type="tel" inputmode="numeric" maxlength="10" pattern="[6-9][0-9]{9}" required></label>
+  <label class="field wide">Recipient delivery address · ঠিকানা<textarea name="gift_recipientAddress" maxlength="500" rows="3" required></textarea></label>
+  <label class="field">Recipient pincode<input name="gift_recipientPincode" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" required></label>
+  <label class="field">Message on cake<input name="gift_cakeMessage" maxlength="80" placeholder="Happy Birthday Mitali!"></label>
+  <label class="field wide">Gift note (optional)<textarea name="gift_giftNote" maxlength="300" rows="2"></textarea></label>
+  <label class="field">Delivery date · তারিখ<input name="gift_deliveryDate" id="gift-date" type="date" required></label>
+  <label class="field">Time slot · সময়<select name="gift_timeSlot" required><option value="">Choose a time</option><option value="07:00-09:00">7–9 AM</option><option value="09:00-12:00">9 AM–12 PM</option><option value="12:00-16:00">12–4 PM</option><option value="16:00-19:00">4–7 PM</option><option value="19:00-21:00">7–9 PM</option></select></label>
+  <p class="wide notice">Cash is never collected from the recipient. Pay online, or pay the shop by UPI before delivery.</p>
+ </fieldset>
  <label class="trap" aria-hidden="true">Leave blank<input name="website" tabindex="-1" autocomplete="off"></label>
  <fieldset id="pay-method" class="wide pay-method"><legend>Payment · পেমেন্ট</legend>
   <label><input type="radio" name="paymentMethod" value="cod" checked> Cash / UPI on delivery</label>
@@ -79,7 +131,7 @@
  <button type="submit" id="place-order" class="button primary wide">Confirm Order · অর্ডার করুন</button></form>
 </section>
 <section id="success" class="screen panel success"><div class="huge">✅</div><h1>Order request saved!</h1><p>Your order number:</p><div id="order-number" class="order-code"></div>
- <p id="success-total"></p><p id="success-note">Send the prepared message to Sokal Bela so we can confirm your delivery.</p>
+ <p id="success-total"></p><div id="success-schedule" class="schedule-summary"></div><p id="success-note">Send the prepared message to Sokal Bela so we can confirm your delivery.</p>
  <a id="send-whatsapp" class="button whats" href="#" target="_blank" rel="noopener noreferrer">Open WhatsApp confirmation</a>
  <button type="button" data-go="lookup" class="button outline">Track order</button></section>
 <section id="lookup" class="screen panel"><h1>📦 Check Your Order</h1><form id="lookup-form" class="form-grid">
@@ -98,8 +150,11 @@
  <div id="request-result" role="status"></div></section>
 </main>
 <div id="flash" role="status" aria-live="polite" hidden></div>
-<a class="floating-whatsapp" id="floating-whatsapp" href="#" target="_blank" rel="noopener noreferrer" aria-label="WhatsApp Sokal Bela">💬</a>
-<footer><div class="footer-inner"><div><strong>🥬 Sokal Bela · সকাল বেলা</strong><p>Rampurhat, Birbhum, West Bengal</p></div><div><button type="button" class="text-button" data-go="lookup">My order</button><p>Cash / UPI on delivery · Secure online payment by Cashfree</p></div></div></footer>
+<a class="floating-whatsapp" id="floating-whatsapp" data-contact-wa data-wa-text="Hello Sokal Bela, I would like to order." href="#" target="_blank" rel="noopener noreferrer" aria-label="WhatsApp Sokal Bela">💬</a>
+<footer><div class="footer-inner"><div><strong>🥬 Sokal Bela · সকাল বেলা</strong><p>Rampurhat, Birbhum, West Bengal</p>
+<p>📞 <a data-contact-tel data-contact-phone href="#">Call Sokal Bela</a> · <a data-contact-wa data-wa-text="Hello Sokal Bela" href="#" target="_blank" rel="noopener noreferrer">WhatsApp</a></p></div><div><button type="button" class="text-button" data-go="lookup">My order</button><p>Cash / UPI on delivery · Secure online payment by Cashfree</p></div></div></footer>
 <script src="/phase2-preview/app.js" defer></script>
+<script src="/js/delivery.js" defer></script>
 <script src="/js/account.js" defer></script>
+<script type="module" src="/config/contact.mjs"></script>
 </body></html>

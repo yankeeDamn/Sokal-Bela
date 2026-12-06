@@ -51,6 +51,9 @@ CREATE INDEX IF NOT EXISTS idx_auth_logs_phone_event ON auth_logs(phone, event, 
 DO $$
 DECLARE c TEXT;
 BEGIN
+  -- A later phase may already allow more kinds; never narrow them again.
+  IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='products'::regclass AND contype='c'
+             AND pg_get_constraintdef(oid) LIKE '%newspaper%') THEN RETURN; END IF;
   FOR c IN SELECT conname FROM pg_constraint
            WHERE conrelid='products'::regclass AND contype='c'
              AND pg_get_constraintdef(oid) LIKE '%vegetable%dairy%' LOOP

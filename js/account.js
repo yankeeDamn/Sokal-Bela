@@ -4,8 +4,11 @@
    escapeHtml, money, shop. Never put secrets in this file. */
 const PASS_KEY = 'sokal-bela-pass-draft-v1';
 const SLOTS = [['06:00-08:00', '6–8 AM'], ['07:00-09:00', '7–9 AM'], ['08:00-10:00', '8–10 AM']];
-const FREQS = [['daily', 'Every day · প্রতিদিন'], ['mon_sat', 'Monday–Saturday'], ['weekly', 'Once a week']];
-const acct = { user: null, online: false, mode: 'sandbox', dairy: [], papers: [], draft: [], tab: 'orders', authMode: 'login', loaded: false };
+const FREQS = [['daily', 'Every day · প্রতিদিন'], ['mon_sat', 'Monday–Saturday'], ['weekly', 'Once a week'], ['custom', 'Chosen days · নির্দিষ্ট দিন']];
+const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const dayList = days => (days || []).map(d => DAY_NAMES[d]).join(', ');
+const freqText = (freq, days) => freq === 'custom' ? 'Every ' + dayList(days) : label(FREQS, freq);
+const acct = { user: null, online: false, mode: 'sandbox', dairy: [], papers: [], eggs: [], veg: [], draft: [], freq: 'daily', days: [], tab: 'orders', authMode: 'login', loaded: false };
 const esc = s => escapeHtml(s);
 const istDate = (offset = 0) => {
   const d = new Date(Date.now() + offset * 864e5);
@@ -13,13 +16,14 @@ const istDate = (offset = 0) => {
 };
 const dayDiff = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const wday = iso => new Date(iso + 'T00:00:00Z').getUTCDay();
-function dueOnClient(freq, start, iso) {
+function dueOnClient(freq, start, iso, days) {
   if (iso < start) return false;
   if (freq === 'daily') return true;
+  if (freq === 'custom') return (days || []).includes(wday(iso));
   if (freq === 'mon_sat') return wday(iso) !== 0;
   return wday(iso) === wday(start);
 }
-function countClient(freq, start, from, to) { let n = 0; for (let d = from; d <= to; d = dayDiff(d, 1)) if (dueOnClient(freq, start, d)) n++; return n; }
+function countClient(freq, start, from, to, days) { let n = 0; for (let d = from; d <= to; d = dayDiff(d, 1)) if (dueOnClient(freq, start, d, days)) n++; return n; }
 const label = (map, key) => (map.find(x => x[0] === key) || [key, key])[1];
 const fmtDate = iso => iso ? new Date(iso + 'T00:00:00Z').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '—';
 const fmtTime = iso => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
@@ -75,8 +79,12 @@ async function handlePaymentReturn() {
     if (result.status === 'paid' || result.status === 'expired') break;
     await new Promise(r => setTimeout(r, 2500));
   }
-  const what = result?.orderNo ? 'order <strong>' + esc(result.orderNo) + '</strong>' : result?.subscriptionCode ? 'Morning Pass <strong>' + esc(result.subscriptionCode) + '</strong>' : 'your payment';
-  if (result?.status === 'paid') {
+  const what = result?.gatepass ? 'your Gatepass' : result?.orderNo ? 'order <strong>' + esc(result.orderNo) + '</strong>' : result?.subscriptionCode ? 'Morning Pass <strong>' + esc(result.subscriptionCode) + '</strong>' : 'your payment';
+  if (result?.status === 'paid' && result.gatepass) {
+    box.innerHTML = '<div class="huge">✅</div><h1>Gatepass activated · গেটপাস চালু</h1><p>Thank you! You can order now.</p>' +
+      '<div class="hero-actions"><button class="button primary" data-go="cart">Go to my cart</button><button class="button outline" data-go="vegetables">Keep shopping</button></div>';
+    await refreshGatepass();
+  } else if (result?.status === 'paid') {
     box.innerHTML = '<div class="huge">✅</div><h1>Payment received</h1><p>Thank you! We have received your payment for ' + what + '.</p>' +
       '<div class="hero-actions"><button class="button primary" data-go="account">View my account</button><button class="button outline" data-go="vegetables">Keep shopping</button></div>';
     if (acct.user) { acct.tab = result.subscriptionCode ? 'passes' : 'orders'; }
@@ -94,6 +102,7 @@ async function handlePaymentReturn() {
 function setUser(user) {
   acct.user = user || null;
   $('account-label').textContent = user ? user.name.split(' ')[0].slice(0, 12) : 'Sign in';
+  refreshGatepass();
 }
 async function loadMe() {
   try { setUser((await api('/auth?action=me')).user); } catch { setUser(null); }
@@ -101,8 +110,17 @@ async function loadMe() {
 
 /* ---------- Morning Pass draft ---------- */
 function loadDraft() { try { acct.draft = JSON.parse(localStorage.getItem(PASS_KEY) || '[]').filter(x => /^[1-9][0-9]{0,14}$/.test(String(x?.id))).map(x => ({ id: String(x.id), qty: Math.max(1, Math.min(50, Math.floor(Number(x.qty) || 1))) })); } catch { acct.draft = []; } }
-function saveDraft() { try { localStorage.setItem(PASS_KEY, JSON.stringify(acct.draft)); } catch { /* storage may be blocked */ } renderDraftSummary(); }
-const passProduct = id => [...acct.dairy, ...acct.papers].find(p => String(p.id) === String(id));
+function saveDraft() { try { localStorage.setItem(PASS_KEY, JSON.stringify(acct.draft)); } catch { /* storage may be blocked */ } saveSchedule(); renderDraftSummary(); }
+// Chosen weekdays survive a reload, so a weekly plan never silently becomes daily.
+function saveSchedule() { try { localStorage.setItem(PASS_KEY + '-schedule', JSON.stringify({ freq: acct.freq, days: acct.days })); } catch { /* storage may be blocked */ } }
+function loadSchedule() {
+  try {
+    const s = JSON.parse(localStorage.getItem(PASS_KEY + '-schedule') || '{}');
+    if (FREQS.some(f => f[0] === s.freq)) acct.freq = s.freq;
+    if (Array.isArray(s.days)) acct.days = s.days.filter(d => Number.isInteger(d) && d >= 0 && d <= 6);
+  } catch { /* keep defaults */ }
+}
+const passProduct = id => [...acct.dairy, ...acct.papers, ...acct.eggs, ...acct.veg].find(p => String(p.id) === String(id));
 function addToPass(id, qty = 1) {
   const p = passProduct(id);
   if (!p) return flash('That product is not available right now.', true);
@@ -122,20 +140,9 @@ function renderDraftSummary() {
   el.textContent = lines.length ? lines.length + ' item(s) · ' + money(perDelivery) + ' per delivery' : 'Your pass is empty.';
 }
 async function loadPassCatalog() {
-  try { acct.dairy = (await api('/products?kind=dairy')).products || []; } catch { acct.dairy = []; }
-  try { acct.papers = (await api('/products?kind=newspaper')).products || []; } catch { acct.papers = []; }
-  renderPapers(); renderDraftSummary();
-  // Existing dairy cards were rendered before this module loaded; add the pass buttons.
-  if (typeof renderDairy === 'function') renderDairy();
-}
-function renderPapers() {
-  const el = $('newspaper-grid'); if (!el) return;
-  el.innerHTML = acct.papers.length ? acct.papers.map(p =>
-    '<article class="product"><div class="visual"><span class="emoji">' + esc(p.emoji || '📰') + '</span></div>' +
-    '<div class="info"><h3>' + esc(p.name_en) + ' <span lang="bn">' + esc(p.name_bn) + '</span></h3><p>' + esc(p.category) + '</p>' +
-    '<div class="price">' + money(p.price) + ' / copy</div><p class="small">≈ ' + money(Number(p.price) * 30) + ' for 30 days</p></div>' +
-    '<div class="actions"><button type="button" class="button primary" data-pass-add="' + p.id + '">Add to Morning Pass</button></div></article>'
-  ).join('') : '<p>Newspaper delivery opens soon. The shop is setting up copy prices.</p>';
+  const load = async kind => { try { return (await api('/products?kind=' + kind)).products || []; } catch { return []; } };
+  [acct.dairy, acct.papers, acct.eggs, acct.veg] = await Promise.all(['dairy', 'newspaper', 'eggs', 'vegetable'].map(load));
+  renderDraftSummary();
 }
 
 /* ---------- Screens ---------- */
@@ -189,7 +196,7 @@ function ordersHtml(list) {
   if (!list.length) return '<p>No orders yet. <button class="text-button" data-go="vegetables">Start shopping</button></p>';
   return '<div class="cards">' + list.map(o => {
     const canPay = acct.online && o.payment_method === 'online' && ['pending', 'failed'].includes(o.payment_status) && o.status !== 'cancelled';
-    return '<article class="card"><div class="card-head"><div><strong>' + esc(o.order_no) + '</strong><small>' + fmtTime(o.created_at) + ' · ' + esc(o.delivery_slot) + '</small></div><div>' + stat(o.status) + ' ' + stat(o.payment_status === 'paid' ? 'paid' : o.payment_method === 'cod' ? 'unpaid' : o.payment_status) + '</div></div>' +
+    return '<article class="card"><div class="card-head"><div><strong>' + esc(o.order_no) + '</strong><small>' + fmtTime(o.created_at) + ' · ' + (o.delivery_date ? '📅 ' : '') + esc(o.delivery_slot) + '</small>' + (o.is_surprise_gift ? '<small>🎁 Surprise gift for ' + esc(o.recipient_name) + '</small>' : '') + '</div><div>' + stat(o.status) + ' ' + stat(o.payment_status === 'paid' ? 'paid' : o.payment_method === 'cod' ? 'unpaid' : o.payment_status) + '</div></div>' +
       '<ul class="lines">' + o.items.map(i => '<li>' + esc(i.name) + ' × ' + i.qty + '<span>' + money(i.line_total) + '</span></li>').join('') + '</ul>' +
       '<div class="card-foot"><strong>Total ' + money(o.total) + '</strong><span>' + (o.payment_method === 'online' ? 'Online payment' : 'Pay on delivery') + '</span>' +
       (canPay ? '<button type="button" class="button primary" data-pay-order="' + esc(o.order_no) + '">Pay now</button>' : '') + '</div></article>';
@@ -197,11 +204,11 @@ function ordersHtml(list) {
 }
 function passesHtml(list, online) {
   acct.online = online;
-  const cta = '<div class="pass-cta"><div><strong>Start a new pass</strong><p>Milk, ghee, paneer and newspapers, delivered each morning.</p></div><button class="button amber" data-go="pass">Build a Morning Pass</button></div>';
+  const cta = '<div class="pass-cta"><div><strong>Start a new pass</strong><p>Milk, eggs, vegetables and newspapers, delivered each morning.</p></div><button class="button amber" data-go="pass">Build a Morning Pass</button></div>';
   if (!list.length) return cta;
   return cta + '<div class="cards">' + list.map(s => {
     const next = s.nextPayment;
-    return '<article class="card"><div class="card-head"><div><strong>' + esc(s.sub_code) + '</strong><small>' + esc(label(FREQS, s.frequency)) + ' · ' + esc(label(SLOTS, s.slot)) + ' · from ' + fmtDate(s.start_date) + '</small></div><div>' + stat(s.status) + '</div></div>' +
+    return '<article class="card"><div class="card-head"><div><strong>' + esc(s.sub_code) + '</strong><small>' + esc(freqText(s.frequency, s.weekdays)) + ' · ' + esc(label(SLOTS, s.slot)) + ' · from ' + fmtDate(s.start_date) + '</small></div><div>' + stat(s.status) + '</div></div>' +
       '<ul class="lines">' + s.items.map(i => '<li>' + esc(i.name) + (i.pack ? ' · ' + esc(i.pack) : '') + ' × ' + i.qty + '<span>' + (Number(i.price) > 0 ? money(Number(i.price) * i.qty) : 'price pending') + '</span></li>').join('') + '</ul>' +
       '<div class="card-foot"><strong>' + (s.perDelivery ? money(s.perDelivery) + ' per delivery' : 'Price confirmed by shop') + '</strong><span>' + (s.paid_until ? 'Paid until ' + fmtDate(s.paid_until) : s.status === 'pending' ? 'Awaiting shop confirmation' : 'Not prepaid') + '</span></div>' +
       (s.status === 'paused' ? '<p class="small">Paused until ' + fmtDate(s.paused_until) + '</p>' : '') +
@@ -237,7 +244,7 @@ function renderPass() {
     return;
   }
   const { lines, perDelivery } = draftTotals();
-  const all = [...acct.dairy, ...acct.papers];
+  const all = [...acct.dairy, ...acct.papers, ...acct.eggs, ...acct.veg];
   const start = istDate(1), u = acct.user;
   box.innerHTML = '<h1>🌅 Morning Pass · সকালের পাস</h1><p>Pick what you want each morning. The shop confirms availability and your final schedule, then you can pay online or on delivery. Pause or cancel any time.</p>' +
     '<h2>1. Your morning basket</h2>' +
@@ -245,14 +252,15 @@ function renderPass() {
       '<input type="number" min="1" max="50" value="' + l.qty + '" data-pass-qty="' + l.id + '" aria-label="Quantity"><strong>' + money(Number(l.p.price) * l.qty) + '</strong></div>').join('') + '</div>' : '<p class="notice">Your pass is empty. Add something below, or from the Dairy and Newspaper tabs.</p>') +
     (all.length ? '<div class="add-row"><label class="field">Add a product<select id="pass-add-select">' +
       (acct.dairy.length ? '<optgroup label="Milk, ghee &amp; dairy">' + acct.dairy.map(p => '<option value="' + p.id + '">' + esc(p.name_en) + ' · ' + esc(p.pack_size || p.unit) + ' · ' + money(p.price) + '</option>').join('') + '</optgroup>' : '') +
-      (acct.papers.length ? '<optgroup label="Newspapers">' + acct.papers.map(p => '<option value="' + p.id + '">' + esc(p.name_en) + ' · ' + money(p.price) + '</option>').join('') + '</optgroup>' : '') +
+      [['Newspapers', acct.papers], ['Eggs', acct.eggs], ['Vegetables', acct.veg]].map(([name, list]) => list.length ? '<optgroup label="' + name + '">' + list.map(p => '<option value="' + p.id + '">' + esc(p.name_en) + ' · ' + esc(p.pack_size || p.unit) + ' · ' + money(p.price) + '</option>').join('') + '</optgroup>' : '').join('') +
       '</select></label><label class="field">Qty<input type="number" id="pass-add-qty" min="1" max="50" value="1"></label><button type="button" class="button outline" id="pass-add-btn">Add</button></div>'
-      : '<p>No dairy or newspaper products are active yet. Please check back soon.</p>') +
+      : '<p>No products are available for a pass yet. Please check back soon.</p>') +
     '<h2>2. Schedule &amp; address</h2>' +
     '<form id="pass-form" class="form-grid">' +
-    '<label class="field">How often<select name="frequency" id="pass-freq">' + FREQS.map(f => '<option value="' + f[0] + '">' + f[1] + '</option>').join('') + '</select></label>' +
+    '<label class="field">How often<select name="frequency" id="pass-freq">' + FREQS.map(f => '<option value="' + f[0] + '"' + (acct.freq === f[0] ? ' selected' : '') + '>' + f[1] + '</option>').join('') + '</select></label>' +
     '<label class="field">Morning slot<select name="slot">' + SLOTS.map(f => '<option value="' + f[0] + '">' + f[1] + '</option>').join('') + '</select></label>' +
     '<label class="field">Start date<input type="date" name="startDate" id="pass-start" min="' + istDate(0) + '" value="' + start + '" required></label>' +
+    '<fieldset class="wide day-picker" id="pass-days"' + (acct.freq === 'custom' ? '' : ' hidden') + '><legend>Delivery days · ডেলিভারির দিন</legend>' + [1, 2, 3, 4, 5, 6, 0].map(d => '<label><input type="checkbox" data-pass-day="' + d + '"' + (acct.days.includes(d) ? ' checked' : '') + '> ' + DAY_NAMES[d] + '</label>').join('') + '</fieldset>' +
     '<label class="field">Name<input name="customerName" required maxlength="120" value="' + esc(u.name) + '"></label>' +
     '<label class="field">Phone<input name="phone" required maxlength="10" inputmode="numeric" pattern="[6-9][0-9]{9}" value="' + esc(u.phone) + '"></label>' +
     '<label class="field">Pincode<input name="pincode" required maxlength="6" inputmode="numeric" pattern="[0-9]{6}" value="' + esc(u.default_pincode || '') + '" placeholder="731224"></label>' +
@@ -270,7 +278,7 @@ function updateEstimate() {
   if (!lines.length) { el.textContent = ''; return; }
   const freq = $('pass-freq').value, start = $('pass-start').value || istDate(1);
   const from = start > istDate(0) ? start : istDate(0);
-  const n = countClient(freq, start, from, dayDiff(from, 29));
+  const n = countClient(freq, start, from, dayDiff(from, 29), acct.days);
   el.innerHTML = '<strong>' + money(perDelivery) + '</strong> per delivery · about <strong>' + money(perDelivery * n) + '</strong> for 30 days (' + n + ' deliveries). Final prices are confirmed by the shop. You are not charged until the pass is confirmed.';
 }
 async function submitPass(event) {
@@ -278,11 +286,19 @@ async function submitPass(event) {
   const form = event.target, values = Object.fromEntries(new FormData(form)), btn = $('pass-submit');
   values.items = acct.draft.map(l => ({ productId: l.id, qty: l.qty }));
   if (!values.items.length) return flash('Add at least one product to your pass.', true);
+  if (values.frequency === 'custom') {
+    if (!acct.days.length) return flash('Choose at least one delivery day.', true);
+    values.weekdays = acct.days;
+  }
+  const rows = draftTotals().lines.map(l => l.p.name_en + (l.p.pack_size ? ' (' + l.p.pack_size + ')' : '') + ' × ' + l.qty).join('\n');
   btn.disabled = true;
   try {
     const r = await post('/subscriptions', values);
     acct.draft = []; saveDraft(); acct.tab = 'passes';
-    $('pass-result').innerHTML = '✅ Request saved: <strong>' + esc(r.subscriptionCode) + '</strong>. We will confirm your schedule by phone or WhatsApp. You can track it in <button class="text-button" data-go="account">My Account</button>.';
+    $('pass-result').innerHTML = '✅ Request saved: <strong>' + esc(r.subscriptionCode) + '</strong>. We will confirm your schedule by phone or WhatsApp. You can track it in <button class="text-button" data-go="account">My Account</button>.' +
+      '<br><a class="button whats" target="_blank" rel="noopener noreferrer" href="' + esc(wa('Sokal Bela Morning Pass ' + r.subscriptionCode + '\n' + rows +
+      '\nSchedule: ' + freqText(values.frequency, values.weekdays) + ' · ' + label(SLOTS, values.slot) + '\nStarts: ' + fmtDate(values.startDate) +
+      '\nName: ' + values.customerName + '\nPhone: ' + values.phone + '\nAddress: ' + values.address + '\nPincode: ' + values.pincode)) + '">Send on WhatsApp</a>';
     form.hidden = true;
   } catch (e) {
     if (/sign in/i.test(e.message)) { setUser(null); acct.afterAuth = 'pass'; go('account'); }
@@ -295,7 +311,7 @@ function onScreen(id) {
   if (id === 'account') renderAccount();
   else if (id === 'pass') renderPass();
   else if (id === 'newspaper') renderDraftSummary();
-  else if (id === 'checkout') prepareCheckout();
+  else if (id === 'checkout') { prepareCheckout(); renderCart(); }
 }
 function prepareCheckout() {
   const online = $('pay-online-label'); if (online) online.hidden = !acct.online;
@@ -353,13 +369,17 @@ function bindAccountEvents() {
   document.addEventListener('change', event => {
     const q = event.target.closest('[data-pass-qty]');
     if (q) { const line = acct.draft.find(x => x.id === q.dataset.passQty); if (line) { line.qty = Math.max(1, Math.min(50, Math.floor(Number(q.value) || 1))); saveDraft(); renderPass(); } return; }
+    const day = event.target.closest('[data-pass-day]');
+    if (day) { const d = Number(day.dataset.passDay); acct.days = day.checked ? [...new Set([...acct.days, d])].sort() : acct.days.filter(x => x !== d); saveSchedule(); updateEstimate(); return; }
+    if (event.target.id === 'pass-freq') { acct.freq = event.target.value; $('pass-days').hidden = acct.freq !== 'custom'; saveSchedule(); }
     if (event.target.id === 'pass-freq' || event.target.id === 'pass-start') updateEstimate();
   });
 }
 
 async function initAccount() {
-  loadDraft(); bindAccountEvents();
+  loadDraft(); loadSchedule(); bindAccountEvents();
   await Promise.all([loadMe(), loadPassCatalog(), api('/payments?action=config').then(c => { acct.online = c.online; acct.mode = c.mode; }).catch(() => { acct.online = false; })]);
-  renderDraftSummary();
+  renderDraftSummary(); renderCart();
+  await refreshGatepass();
   await handlePaymentReturn();
 }

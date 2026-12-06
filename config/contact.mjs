@@ -1,6 +1,6 @@
 // Shared by the storefront, Partner Store and server-side operations portal.
-export const SOKAL_BELA_PHONE = "9986418638";
-export const SOKAL_BELA_WHATSAPP = "919986418638";
+export const SOKAL_BELA_PHONE = "9563948476";
+export const SOKAL_BELA_WHATSAPP = "919563948476";
 
 export function whatsappUrl(message = '') {
   const url = 'https://wa.me/' + SOKAL_BELA_WHATSAPP;
@@ -11,7 +11,7 @@ const contact = Object.freeze({
   businessName: 'Sokal Belar Bazar - 24/7',
   phone: SOKAL_BELA_PHONE,
   e164: '+91' + SOKAL_BELA_PHONE,
-  displayPhone: '+91 ' + SOKAL_BELA_PHONE,
+  displayPhone: '+91 ' + SOKAL_BELA_PHONE.slice(0, 5) + ' ' + SOKAL_BELA_PHONE.slice(5),
   whatsappDigits: SOKAL_BELA_WHATSAPP,
   whatsappUrl,
   whatsappColor: '#25d366',

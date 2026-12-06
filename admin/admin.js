@@ -10,6 +10,19 @@ const TONES = { new: 'amber', confirmed: 'blue', out_for_delivery: 'blue', deliv
 const pretty = v => String(v).replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
 const badge = v => '<span class="badge ' + (TONES[v] || 'grey') + '">' + esc(pretty(v)) + '</span>';
 const FREQ = { daily: 'Daily', mon_sat: 'Mon–Sat', weekly: 'Weekly' };
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const freqText = s => s.frequency === 'custom' ? 'Every ' + (s.weekdays || []).map(d => DAYS[d]).join(', ') : FREQ[s.frequency];
+const KINDS = [['vegetable', 'Vegetables', 'kg', '🥬'], ['dairy', 'Milk & dairy', 'pack', '🥛'], ['newspaper', 'Newspapers', 'piece', '📰'], ['eggs', 'Eggs', 'pack', '🥚'], ['chicken', 'Chicken', 'pack', '🍗'], ['mutton', 'Mutton', 'pack', '🍖'], ['cake', 'Cakes', 'pack', '🎂']];
+const UNITS = ['kg', 'g', 'piece', 'bunch', 'litre', 'ml', 'pack'];
+// Delivery date, multi-date position and surprise gift details for one order.
+function scheduleHtml(o) {
+  const p = o.delivery_schedule, g = o.gift_details;
+  let out = o.delivery_date ? '<small><strong>📅 ' + dOnly(o.delivery_date) + '</strong>' + (p && p.dates.length > 1 ? ' · ' + p.sequence + ' of ' + p.dates.length + ' (' + esc(p.groupRef) + ')' : '') + '</small>' : '';
+  if (o.is_surprise_gift && g) out += '<div class="gift-box"><strong>🎁 SURPRISE GIFT</strong><small>Deliver to: ' + esc(g.recipientName) + ' · <a href="tel:' + esc(g.recipientPhone) + '">' + esc(g.recipientPhone) + '</a></small>' +
+    '<small>' + esc(g.recipientAddress) + ', ' + esc(g.recipientPincode) + '</small>' + (g.cakeMessage ? '<small>On cake: “' + esc(g.cakeMessage) + '”</small>' : '') + (g.giftNote ? '<small>Note: ' + esc(g.giftNote) + '</small>' : '') +
+    '<small>Do not collect cash from the recipient.</small></div>';
+  return out;
+}
 const state = { view: 'overview', admin: null, counts: {}, page: {} };
 
 async function api(action, { method = 'GET', query = {}, body } = {}) {
@@ -36,7 +49,7 @@ async function act(action, body, ok = 'Saved') {
 }
 
 /* ---------- shell ---------- */
-const NAV = [['overview', '📊', 'Overview'], ['orders', '🧺', 'Orders'], ['deliveries', '🚚', 'Today’s deliveries'], ['passes', '🌅', 'Morning Passes'], ['products', '🥛', 'Products & prices'], ['customers', '👥', 'Customers'], ['payments', '💳', 'Payments'], ['logs', '🔐', 'Sign-in logs']];
+const NAV = [['overview', '📊', 'Overview'], ['orders', '🧺', 'Orders'], ['deliveries', '🚚', 'Deliveries'], ['passes', '🌅', 'Morning Passes'], ['products', '🥛', 'Products & prices'], ['gatepass', '🎫', 'Gatepass'], ['customers', '👥', 'Customers'], ['payments', '💳', 'Payments'], ['logs', '🔐', 'Sign-in logs']];
 function drawNav() {
   $('nav').innerHTML = NAV.map(([id, icon, name]) => '<button data-view="' + id + '"' + (state.view === id ? ' aria-current="page"' : '') + '><span>' + icon + '</span>' + name +
     (state.counts[id] ? '<span class="count">' + state.counts[id] + '</span>' : '') + '</button>').join('');
@@ -114,12 +127,12 @@ const ORDER_STATUSES = ['new', 'confirmed', 'out_for_delivery', 'delivered', 'ca
 const filt = (name, extra = {}) => ({ ...(state.page[name] || {}), ...extra });
 VIEWS.orders = async () => {
   const f = filt('orders'), off = f.offset || 0;
-  const r = await api('orders', { query: { status: f.status || '', payment: f.payment || '', q: f.q || '', offset: off } });
+  const r = await api('orders', { query: { status: f.status || '', payment: f.payment || '', q: f.q || '', date: f.date || '', gift: f.gift || '', offset: off } });
   const opt = (arr, cur) => arr.map(v => '<option value="' + v + '"' + (cur === v ? ' selected' : '') + '>' + pretty(v) + '</option>').join('');
   return '<div class="toolbar"><input id="f-q" placeholder="Search order, phone, name" value="' + esc(f.q || '') + '"><select id="f-status"><option value="">All statuses</option>' + opt(ORDER_STATUSES, f.status) + '</select>' +
-    '<select id="f-payment"><option value="">Any payment</option>' + opt(['unpaid', 'pending', 'paid', 'failed'], f.payment) + '</select><button class="btn" data-apply="orders">Filter</button><span class="sub">' + r.total + ' orders</span></div>' +
+    '<select id="f-payment"><option value="">Any payment</option>' + opt(['unpaid', 'pending', 'paid', 'failed'], f.payment) + '</select><input id="f-date" type="date" aria-label="Delivery date" value="' + esc(f.date || '') + '"><select id="f-gift" aria-label="Gift filter"><option value="">All orders</option><option value="1"' + (f.gift ? ' selected' : '') + '>🎁 Surprise gifts</option></select><button class="btn" data-apply="orders">Filter</button><span class="sub">' + r.total + ' orders</span></div>' +
     '<section class="panel scroll">' + (r.orders.length ? '<table class="tbl"><thead><tr><th>Order</th><th>Customer</th><th>Items</th><th class="num">Total</th><th>Payment</th><th>Status</th></tr></thead><tbody>' +
-      r.orders.map(o => '<tr><td><strong>' + esc(o.order_no) + '</strong><small>' + dt(o.created_at) + '</small><small>' + esc(o.delivery_slot) + '</small></td>' +
+      r.orders.map(o => '<tr><td><strong>' + esc(o.order_no) + '</strong><small>' + dt(o.created_at) + '</small><small>' + esc(o.delivery_slot) + '</small>' + scheduleHtml(o) + '</td>' +
         '<td>' + esc(o.customer_name) + '<small><a href="tel:' + esc(o.phone) + '">' + esc(o.phone) + '</a></small><small>' + esc(o.address) + ', ' + esc(o.pincode) + '</small>' + (o.notes ? '<small>📝 ' + esc(o.notes) + '</small>' : '') + '</td>' +
         '<td>' + o.items.map(i => esc(i.name) + ' × ' + i.qty).join('<br>') + '</td><td class="num"><strong>' + inr(o.total) + '</strong>' + (Number(o.delivery_fee) ? '<small>incl. ' + inr(o.delivery_fee) + ' delivery</small>' : '') + '</td>' +
         '<td>' + badge(o.payment_status) + '<small>' + (o.payment_method === 'online' ? 'Online · Cashfree' : 'Cash / UPI') + '</small>' +
@@ -137,7 +150,7 @@ VIEWS.passes = async () => {
   return '<div class="toolbar"><div class="seg">' + tabs.map(t => '<button data-passfilter="' + t + '" aria-pressed="' + ((f.status || '') === t) + '">' + (t ? pretty(t) : 'All') + '</button>').join('') + '</div></div>' +
     (r.subscriptions.length ? '<div class="cards">' + r.subscriptions.map(s => '<article class="card"><header><div><strong>' + esc(s.sub_code) + '</strong><small style="display:block;color:var(--muted)">' + dt(s.created_at) + '</small></div>' + badge(s.status) + '</header>' +
       '<p style="margin:8px 0 0"><strong>' + esc(s.customer_name) + '</strong> · <a href="tel:' + esc(s.phone) + '">' + esc(s.phone) + '</a><br><small style="color:var(--muted)">' + esc(s.address) + ', ' + esc(s.pincode) + '</small></p>' +
-      '<ul class="items">' + itemsHtml(s.items) + '</ul><p style="margin:0;color:var(--ink2)">' + FREQ[s.frequency] + ' · ' + esc(s.slot.replace('-', '–')) + ' · from ' + dOnly(s.start_date) + (s.paused_until ? ' · paused to ' + dOnly(s.paused_until) : '') + '<br>' + (s.paid_until ? 'Paid until ' + dOnly(s.paid_until) : 'Not prepaid') + '</p>' + (s.notes ? '<p style="margin:6px 0 0">📝 ' + esc(s.notes) + '</p>' : '') +
+      '<ul class="items">' + itemsHtml(s.items) + '</ul><p style="margin:0;color:var(--ink2)">' + esc(freqText(s)) + ' · ' + esc(s.slot.replace('-', '–')) + ' · from ' + dOnly(s.start_date) + (s.paused_until ? ' · paused to ' + dOnly(s.paused_until) : '') + '<br>' + (s.paid_until ? 'Paid until ' + dOnly(s.paid_until) : 'Not prepaid') + '</p>' + (s.notes ? '<p style="margin:6px 0 0">📝 ' + esc(s.notes) + '</p>' : '') +
       '<div class="acts">' + (s.status === 'pending' ? '<button class="btn small primary" data-sub="' + s.id + '" data-to="active">Approve</button>' : '') +
       (s.status === 'active' ? '<button class="btn small" data-subpause="' + s.id + '">Pause…</button>' : '') + (s.status === 'paused' ? '<button class="btn small" data-sub="' + s.id + '" data-to="active">Resume</button>' : '') +
       (s.status !== 'cancelled' ? '<button class="btn small danger" data-sub="' + s.id + '" data-to="cancelled" data-confirm="Cancel pass ' + esc(s.sub_code) + '?">Cancel</button>' : '') + '</div></article>').join('') + '</div>' : '<p class="empty">No passes here.</p>');
@@ -147,7 +160,12 @@ VIEWS.deliveries = async () => {
   const bySlot = {};
   r.deliveries.forEach(d => (bySlot[d.slot] ||= []).push(d));
   const done = r.deliveries.filter(d => d.delivered).length;
-  return '<p class="sub">' + dOnly(r.date) + ' · ' + done + ' of ' + r.deliveries.length + ' delivered</p>' +
+  const scheduled = '<section class="panel scroll"><h2>Scheduled orders</h2><p class="sub">Dated orders not yet delivered: overdue and the next 14 days</p>' +
+    (r.scheduled.length ? '<table class="tbl"><thead><tr><th>Delivery</th><th>Customer</th><th>Items</th><th class="num">Total</th><th>Status</th></tr></thead><tbody>' +
+      r.scheduled.map(o => '<tr><td><strong>' + dOnly(o.delivery_date) + '</strong>' + (o.delivery_date < r.date ? ' <span class="badge red">Overdue</span>' : o.delivery_date === r.date ? ' <span class="badge amber">Today</span>' : '') + '<small>' + esc(o.delivery_slot) + '</small><small>' + esc(o.order_no) + '</small></td>' +
+        '<td>' + esc(o.customer_name) + '<small><a href="tel:' + esc(o.phone) + '">' + esc(o.phone) + '</a></small>' + (o.is_surprise_gift ? '' : '<small>' + esc(o.address) + ', ' + esc(o.pincode) + '</small>') + scheduleHtml(o) + '</td>' +
+        '<td>' + o.items.map(i => esc(i.name) + ' × ' + i.qty).join('<br>') + '</td><td class="num">' + inr(o.total) + '<small>' + esc(o.payment_status) + '</small></td><td>' + badge(o.status) + '</td></tr>').join('') + '</tbody></table>' : '<p class="empty">No dated orders waiting.</p>') + '</section>';
+  return scheduled + '<h2>Morning Pass run</h2><p class="sub">' + dOnly(r.date) + ' · ' + done + ' of ' + r.deliveries.length + ' delivered</p>' +
     (r.deliveries.length ? Object.keys(bySlot).sort().map(slot => '<section class="panel"><h2>' + esc(slot.replace('-', '–')) + '</h2><div class="scroll"><table class="tbl"><thead><tr><th>Done</th><th>Customer</th><th>Items</th><th class="num">Amount</th><th>Billing</th></tr></thead><tbody>' +
       bySlot[slot].map(d => '<tr><td><label class="check"><input type="checkbox" data-deliver="' + d.id + '"' + (d.delivered ? ' checked' : '') + ' aria-label="Delivered"></label></td>' +
         '<td><strong>' + esc(d.customer_name) + '</strong><small><a href="tel:' + esc(d.phone) + '">' + esc(d.phone) + '</a></small><small>' + esc(d.address) + ', ' + esc(d.pincode) + '</small>' + (d.notes ? '<small>📝 ' + esc(d.notes) + '</small>' : '') + '</td>' +
@@ -155,21 +173,45 @@ VIEWS.deliveries = async () => {
 };
 
 /* ---------- Products ---------- */
+const unitOptions = current => UNITS.map(u => '<option' + (u === current ? ' selected' : '') + '>' + u + '</option>').join('');
 VIEWS.products = async () => {
   const f = filt('products'), kind = f.kind || 'vegetable';
   const r = await api('products', { query: { kind } });
-  const kinds = [['vegetable', 'Vegetables'], ['dairy', 'Milk, ghee & dairy'], ['newspaper', 'Newspapers']];
-  const units = ['kg', 'g', 'piece', 'bunch', 'litre', 'ml', 'pack'];
-  return '<div class="toolbar"><div class="seg">' + kinds.map(([k, n]) => '<button data-kind="' + k + '" aria-pressed="' + (kind === k) + '">' + n + '</button>').join('') + '</div><span class="sub">Set a price above ₹0 to switch a product on. Customers only see active products.</span></div>' +
+  const meta = KINDS.find(k => k[0] === kind);
+  const editing = r.products.find(p => p.id === f.edit);
+  const field = (name, label, value, max) => '<label>' + label + '<input name="' + name + '" maxlength="' + max + '" value="' + esc(value) + '"' + (name.startsWith('name_') ? ' required' : '') + '></label>';
+  const editor = editing ? '<section class="panel"><h2>Edit ' + esc(editing.name_en) + '</h2><form id="edit-product" class="form-row" data-id="' + editing.id + '">' +
+    field('name_en', 'Name (English)', editing.name_en, 120) + field('name_bn', 'Name (Bengali)', editing.name_bn, 120) + field('category', 'Category', editing.category, 80) +
+    '<label>Unit<select name="unit">' + unitOptions(editing.unit) + '</select></label>' + field('pack_size', 'Pack size', editing.pack_size, 40) + field('emoji', 'Emoji', editing.emoji, 8) +
+    '<label>Image URL (https)<input name="imageUrl" maxlength="500" value="' + esc(editing.image_url) + '"></label>' +
+    '<button class="btn primary" type="submit">Save details</button><button class="btn" type="button" data-edit="">Cancel</button></form></section>' : '';
+  return '<div class="toolbar"><div class="seg kinds">' + KINDS.map(([k, n]) => '<button data-kind="' + k + '" aria-pressed="' + (kind === k) + '">' + n + '</button>').join('') + '</div><span class="sub">Set a price above ₹0 to switch a product on. Customers only see active products.</span></div>' + editor +
     '<section class="panel scroll"><table class="tbl"><thead><tr><th>Product</th><th>Price (₹)</th><th>Stock</th><th>Active</th><th></th></tr></thead><tbody>' +
     (r.products.map(p => '<tr data-prow="' + p.id + '"><td>' + esc(p.emoji) + ' <strong>' + esc(p.name_en) + '</strong> <span lang="bn">' + esc(p.name_bn) + '</span><small>' + esc(p.category) + ' · per ' + esc(p.pack_size || p.unit) + '</small></td>' +
       '<td><input class="inl" type="number" min="0" step="0.5" value="' + esc(p.price) + '" data-f="price" aria-label="Price"></td><td><input class="inl sm" type="number" min="0" step="1" value="' + p.stock + '" data-f="stock" aria-label="Stock"></td>' +
-      '<td><label class="check"><input type="checkbox" data-f="active"' + (p.active ? ' checked' : '') + '> ' + (p.active ? 'On' : 'Off') + '</label></td><td><button class="btn small primary" data-save="' + p.id + '">Save</button></td></tr>').join('') || '<tr><td colspan="5" class="empty">No products.</td></tr>') + '</tbody></table></section>' +
-    '<section class="panel"><h2>Add a product</h2><p class="sub">e.g. Ghee 500 g, a new newspaper or a seasonal vegetable</p><form id="new-product" class="form-row"><input type="hidden" name="kind" value="' + kind + '">' +
-    '<label>Name (English)<input name="name_en" required maxlength="120"></label><label>Name (Bengali)<input name="name_bn" maxlength="120"></label><label>Category<input name="category" maxlength="80" placeholder="Milk, Roots…"></label>' +
-    '<label>Unit<select name="unit">' + units.map(u => '<option' + (u === (kind === 'newspaper' ? 'piece' : kind === 'dairy' ? 'pack' : 'kg') ? ' selected' : '') + '>' + u + '</option>').join('') + '</select></label><label>Pack size<input name="pack_size" maxlength="40" placeholder="500 g"></label>' +
-    '<label>Price (₹)<input name="price" type="number" min="0" step="0.5" required></label><label>Stock<input name="stock" type="number" min="0" value="' + (kind === 'newspaper' ? 9999 : 0) + '"></label><label>Emoji<input name="emoji" maxlength="8" placeholder="🥛"></label>' +
+      '<td><label class="check"><input type="checkbox" data-f="active"' + (p.active ? ' checked' : '') + '> ' + (p.active ? 'On' : 'Off') + '</label></td><td><button class="btn small primary" data-save="' + p.id + '">Save</button> <button class="btn small" data-edit="' + p.id + '">Edit</button></td></tr>').join('') || '<tr><td colspan="5" class="empty">No products.</td></tr>') + '</tbody></table></section>' +
+    '<section class="panel"><h2>Add a product</h2><p class="sub">Adds to ' + esc(meta[1]) + '</p><form id="new-product" class="form-row"><input type="hidden" name="kind" value="' + kind + '">' +
+    '<label>Name (English)<input name="name_en" required maxlength="120"></label><label>Name (Bengali)<input name="name_bn" maxlength="120"></label><label>Category<input name="category" maxlength="80"></label>' +
+    '<label>Unit<select name="unit">' + unitOptions(meta[2]) + '</select></label><label>Pack size<input name="pack_size" maxlength="40" placeholder="500 g"></label>' +
+    '<label>Price (₹)<input name="price" type="number" min="0" step="0.5" required></label><label>Stock<input name="stock" type="number" min="0" value="' + (kind === 'newspaper' ? 9999 : 0) + '"></label><label>Emoji<input name="emoji" maxlength="8" value="' + meta[3] + '"></label>' +
     '<label class="check"><input type="checkbox" name="active"> Active now</label><button class="btn primary" type="submit">Add product</button></form></section>';
+};
+
+/* ---------- Gatepass ---------- */
+VIEWS.gatepass = async () => {
+  const f = filt('gatepass'), r = await api('gatepasses', { query: { q: f.q || '', offset: f.offset || 0 } }), cfg = r.config;
+  const state = m => m.has_gatepass ? badge('active') : m.last_status === 'revoked' ? '<span class="badge red">Revoked</span>' : m.expires_on && m.expires_on < r.today ? '<span class="badge grey">Expired</span>' : '<span class="badge grey">None</span>';
+  return '<section class="panel"><h2>Gatepass rules</h2><p class="sub">When required, customers need an active Gatepass to place orders or request a Morning Pass. Online payment is currently ' + (r.online ? 'ON.' : 'OFF: customers are asked to pay by UPI/cash and you activate them here.') + '</p>' +
+    '<form id="gatepass-form" class="form-row"><label class="check"><input type="checkbox" name="required"' + (cfg.required ? ' checked' : '') + '> Require Gatepass</label>' +
+    '<label>Fee (₹)<input name="fee" type="number" min="1" max="100000" step="1" value="' + cfg.fee + '" required></label><label>Valid for (days)<input name="days" type="number" min="1" max="366" step="1" value="' + cfg.days + '" required></label>' +
+    '<button class="btn primary" type="submit">Save rules</button></form></section>' +
+    '<div class="toolbar"><input id="f-q" placeholder="Search name or phone" value="' + esc(f.q || '') + '"><button class="btn" data-apply="gatepass">Search</button></div>' +
+    '<section class="panel scroll"><table class="tbl"><thead><tr><th>Customer</th><th>Gatepass</th><th>Expires</th><th>Last payment</th><th></th></tr></thead><tbody>' +
+    (r.members.map(m => '<tr><td><strong>' + esc(m.name) + '</strong><small><a href="tel:' + esc(m.phone) + '">' + esc(m.phone) + '</a></small></td><td>' + state(m) + '</td><td>' + (m.expires_on ? dOnly(m.expires_on) : '—') + '</td>' +
+      '<td>' + (m.payment_status ? badge(m.payment_status) + '<small>' + (m.source === 'admin' ? 'Set by admin' : 'Online') + '</small>' : '—') + '</td>' +
+      '<td><div class="row"><button class="btn small primary" data-grant="' + m.id + '" data-payment="paid" data-name="' + esc(m.name) + '">' + (m.has_gatepass ? 'Renew' : 'Activate') + ' · ₹' + cfg.fee + ' received</button>' +
+      '<button class="btn small" data-grant="' + m.id + '" data-payment="waived" data-name="' + esc(m.name) + '">Free</button>' +
+      (m.has_gatepass ? '<button class="btn small danger" data-revoke="' + m.id + '" data-name="' + esc(m.name) + '">Revoke</button>' : '') + '</div></td></tr>').join('') || '<tr><td colspan="5" class="empty">No customers yet.</td></tr>') + '</tbody></table></section>' + pager('gatepass', f.offset || 0, r.members.length);
 };
 
 /* ---------- Customers, payments, logs ---------- */
@@ -182,7 +224,7 @@ VIEWS.customers = async () => {
 VIEWS.payments = async () => {
   const r = await api('payments', { query: { offset: filt('payments').offset || 0 } });
   return '<section class="panel scroll"><table class="tbl"><thead><tr><th>Reference</th><th>For</th><th>Customer</th><th class="num">Amount</th><th>Status</th><th>Created</th><th>Paid</th></tr></thead><tbody>' +
-    (r.payments.map(p => '<tr><td><small style="color:var(--ink)">' + esc(p.payment_ref) + '</small>' + (p.cf_payment_id ? '<small>Cashfree #' + esc(p.cf_payment_id) + '</small>' : '') + '</td><td>' + esc(p.order_no || p.sub_code) + (p.covers_until ? '<small>covers to ' + dOnly(p.covers_until) + '</small>' : '') + '</td><td>' + esc(p.customer || '—') + '</td><td class="num">' + inr(p.amount) + '</td><td>' + badge(p.status) + '</td><td>' + dt(p.created_at) + '</td><td>' + dt(p.paid_at) + '</td></tr>').join('') || '<tr><td colspan="7" class="empty">No online payments yet.</td></tr>') + '</tbody></table></section>' + pager('payments', filt('payments').offset || 0, r.payments.length);
+    (r.payments.map(p => '<tr><td><small style="color:var(--ink)">' + esc(p.payment_ref) + '</small>' + (p.cf_payment_id ? '<small>Cashfree #' + esc(p.cf_payment_id) + '</small>' : '') + '</td><td>' + esc(p.order_no || p.sub_code || (p.gatepass_id ? 'Gatepass' : '—')) + (p.covers_until ? '<small>covers to ' + dOnly(p.covers_until) + '</small>' : '') + '</td><td>' + esc(p.customer || '—') + '</td><td class="num">' + inr(p.amount) + '</td><td>' + badge(p.status) + '</td><td>' + dt(p.created_at) + '</td><td>' + dt(p.paid_at) + '</td></tr>').join('') || '<tr><td colspan="7" class="empty">No online payments yet.</td></tr>') + '</tbody></table></section>' + pager('payments', filt('payments').offset || 0, r.payments.length);
 };
 VIEWS.logs = async () => {
   const f = filt('logs'), r = await api('logs', { query: { event: f.event || '', q: f.q || '', offset: f.offset || 0 } });
@@ -210,7 +252,7 @@ document.addEventListener('click', async e => {
   const cv = t.closest('[data-chartview]');
   if (cv) { const tbl = cv.dataset.chartview === 'table'; $('chart').hidden = tbl; $('chart-table').hidden = !tbl; cv.parentElement.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === cv))); return; }
   const ap = t.closest('[data-apply]');
-  if (ap) { const v = ap.dataset.apply; state.page[v] = { q: $('f-q')?.value.trim(), status: $('f-status')?.value, payment: $('f-payment')?.value, event: $('f-event')?.value }; return render(); }
+  if (ap) { const v = ap.dataset.apply; state.page[v] = { q: $('f-q')?.value.trim(), status: $('f-status')?.value, payment: $('f-payment')?.value, event: $('f-event')?.value, date: $('f-date')?.value, gift: $('f-gift')?.value }; return render(); }
   const pg = t.closest('[data-page]'); if (pg) { state.page[pg.dataset.page] = filt(pg.dataset.page, { offset: Number(pg.dataset.off) }); return render(); }
   const pf = t.closest('[data-passfilter]'); if (pf) { state.page.passes = { status: pf.dataset.passfilter }; return render(); }
   const kd = t.closest('[data-kind]'); if (kd) { state.page.products = { kind: kd.dataset.kind }; return render(); }
@@ -220,6 +262,10 @@ document.addEventListener('click', async e => {
   const sp = t.closest('[data-subpause]');
   if (sp) { const until = prompt('Pause until which date? (YYYY-MM-DD)'); if (until) return act('subscription-status', { id: sp.dataset.subpause, status: 'paused', pausedUntil: until.trim() }, 'Pass paused'); return; }
   const us = t.closest('[data-user]'); if (us) { if (us.dataset.to === 'blocked' && !confirm('Block this customer? They will be signed out.')) return; return act('user-status', { id: us.dataset.user, status: us.dataset.to }, 'Customer updated'); }
+  const ed = t.closest('[data-edit]'); if (ed) { state.page.products = filt('products', { edit: ed.dataset.edit }); return render(); }
+  const gr = t.closest('[data-grant]');
+  if (gr) { if (!confirm((gr.dataset.payment === 'paid' ? 'Fee received. Activate or extend the Gatepass for ' : 'Give a free Gatepass to ') + gr.dataset.name + '?')) return; return act('gatepass-grant', { userId: gr.dataset.grant, payment: gr.dataset.payment }, 'Gatepass updated'); }
+  const rv = t.closest('[data-revoke]'); if (rv) { if (!confirm('Revoke the Gatepass of ' + rv.dataset.name + '? This does not refund any money.')) return; return act('gatepass-revoke', { userId: rv.dataset.revoke }, 'Gatepass revoked'); }
   const sv = t.closest('[data-save]');
   if (sv) {
     const row = document.querySelector('[data-prow="' + sv.dataset.save + '"]'), q = f => row.querySelector('[data-f="' + f + '"]');
@@ -239,6 +285,19 @@ document.addEventListener('submit', async e => {
       if (r.user.role !== 'admin') { await auth('logout'); err.textContent = 'This account is not an administrator.'; return; }
       state.admin = r.user; showApp(); render();
     } catch (x) { err.textContent = x.message; }
+  }
+  if (e.target.id === 'edit-product') {
+    e.preventDefault();
+    const pid = e.target.dataset.id, row = document.querySelector('[data-prow="' + pid + '"]'), q = f => row.querySelector('[data-f="' + f + '"]');
+    const body = { ...Object.fromEntries(new FormData(e.target)), id: pid, price: q('price').value, stock: q('stock').value, active: q('active').checked };
+    state.page.products = filt('products', { edit: '' });
+    act('product-save', body, 'Product updated');
+  }
+  if (e.target.id === 'gatepass-form') {
+    e.preventDefault();
+    const f = e.target.elements, required = f.required.checked;
+    if (required && !confirm('Require a Gatepass? Customers without an active one will not be able to order.')) return;
+    act('gatepass-settings', { required, fee: Number(f.fee.value), days: Number(f.days.value) }, 'Gatepass rules saved');
   }
   if (e.target.id === 'new-product') {
     e.preventDefault(); const v = Object.fromEntries(new FormData(e.target)); v.active = e.target.elements.active.checked;

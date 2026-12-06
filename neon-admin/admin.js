@@ -172,7 +172,7 @@ function renderOrders(data){
  $('view').append(makeTable([
   ['Order',o=>line(o.order_no,date(o.created_at))],
   ['Customer',o=>line(o.customer_name,o.phone)],
-  ['Delivery',o=>line(o.delivery_slot,o.pincode)],
+  ['Delivery',o=>line((o.is_surprise_gift?'🎁 SURPRISE GIFT · ':'')+o.delivery_slot,o.pincode)],
   ['Total',o=>line(money(o.total),'Delivery '+money(o.delivery_fee))],
   ['Email alert',o=>{const wrap=node('div');wrap.append(badge(o.alert_status));
    if(['failed','pending'].includes(o.alert_status))wrap.append(button('Retry','small light',async()=>{try{await save({action:'retry-alert',id:o.id},'order alert');}catch(e){notice(e.message,true);}}));
@@ -185,7 +185,11 @@ function orderDetail(o){
  showDetails('Order '+o.order_no,root=>{
   const items=node('ul','item-list');
   for(const i of o.items||[]){const li=node('li');li.append(node('span','',i.name+' × '+i.qty),node('strong','',money(i.total)));items.append(li);}
-  root.append(items,details(o,[['Customer','customer_name'],['Phone','phone'],['Address','address'],['Pincode','pincode'],['Delivery time','delivery_slot'],['Notes','notes'],['Subtotal','subtotal'],['Delivery fee','delivery_fee'],['Total','total'],['Status','status'],['Email alert','alert_status']]));
+  root.append(items);
+  if(o.is_surprise_gift){const g=o.gift_details||{};
+   root.append(node('h3','','🎁 Surprise gift: deliver to the recipient, collect no cash from them'),
+    details(g,[['Recipient','recipientName'],['Recipient phone','recipientPhone'],['Recipient address','recipientAddress'],['Pincode','recipientPincode'],['Message on cake','cakeMessage'],['Gift note','giftNote'],['Date','deliveryDate'],['Time slot','timeSlot'],['Buyer address','buyerAddress']]));}
+  root.append(details(o,[['Customer','customer_name'],['Phone','phone'],['Address','address'],['Pincode','pincode'],['Delivery time','delivery_slot'],['Notes','notes'],['Subtotal','subtotal'],['Delivery fee','delivery_fee'],['Total','total'],['Status','status'],['Email alert','alert_status']]));
   const chat=node('a','button light','Message customer on WhatsApp ↗');chat.href='https://wa.me/'+'91'+o.phone;chat.target='_blank';chat.rel='noopener noreferrer';root.append(node('p'),chat);
  });
 }
@@ -202,11 +206,14 @@ function renderProducts(data){
   })]
  ],data));
 }
+function scheduleText(r){
+ return r.frequency==='custom'?(r.weekdays||[]).map(d=>['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][d]).join(', '):r.frequency;
+}
 function renderSubscriptions(data){
  $('view').append(makeTable([
   ['Request',r=>line(r.sub_code,date(r.created_at))],
   ['Customer',r=>line(r.customer_name,r.phone)],
-  ['Schedule',r=>line(r.frequency,r.slot)],
+  ['Schedule',r=>line(scheduleText(r),r.slot)],
   ['Status',r=>{const sel=editSelect(r.status,SUB);const w=node('div');w.append(sel,button('Save','small primary',()=>save({action:'subscription-status',id:r.id,status:sel.value},'Morning Pass').catch(e=>notice(e.message,true))));return w;}],
   ['Details',r=>button('View','small outline',()=>showDetails('Morning Pass '+r.sub_code,root=>{
    root.append(details(r,[['Customer','customer_name'],['Phone','phone'],['Address','address'],['Start','start_date'],['Status','status']]));

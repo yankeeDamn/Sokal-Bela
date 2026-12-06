@@ -20,7 +20,7 @@ test('checkout shows committed order after async event.currentTarget becomes nul
  let visible='',persisted=false;
  const storage=new Map();
  const context={
-  settingsReady:true,shop:{minOrder:300,shopPhone:'7551858583'},
+  settingsReady:true,shop:{minOrder:300,shopPhone:'9563948476'},
   cart:[{id:'1',qty:1}],
   cartLines:()=>[{id:'1',qty:1,product:{name_en:'Potato',price:'350',stock:5}}],
   $:id=>elements[id],

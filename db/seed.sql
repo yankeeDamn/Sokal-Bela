@@ -36,7 +36,7 @@ ON CONFLICT (kind,name_en,pack_size) DO NOTHING;
 -- EDIT ME: Phase 1 draft shop settings. Confirm the contact number before
 -- switching the storefront. These values are NOT yet used by the live website.
 INSERT INTO settings (key,value) VALUES
-('shop_phone',to_jsonb('7551858583'::text)),
+('shop_phone',to_jsonb('9563948476'::text)),
 ('min_order','300'::jsonb),
 ('free_delivery_min','500'::jsonb),
 ('free_delivery_radius_km','5'::jsonb),
