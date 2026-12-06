@@ -21,7 +21,7 @@ async function invoke(fn,method,body,query){
  await fn(m.req,m.res);
  return m.result;
 }
-const customer={customerName:'Test Customer',phone:'9986418638',address:'Test road Rampurhat',pincode:'731224',deliverySlot:'Today evening',website:''};
+const customer={customerName:'Test Customer',phone:'9876500000',address:'Test road Rampurhat',pincode:'731224',deliverySlot:'Today evening',website:''};
 const item=(id,qty=1)=>({productId:String(id),qty});
 async function productRow(name,price,stock){
  const r=await conn.query("INSERT INTO products(name_en,name_bn,kind,category,unit,price,stock,active) VALUES ($1,$2,'vegetable','Test','kg',$3,$4,true) RETURNING id::text",[name,'টেস্ট',price,stock]);

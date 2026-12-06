@@ -7,10 +7,15 @@ const BASKETS=[
  {name:'Salad Pack · সালাদ',items:[['Cucumber',1],['Carrot',1],['Tomato',1]]}
 ];
 const BASE='/api/v2',KEY='sokal-bela-pg-cart-v1', $=id=>document.getElementById(id);
+const SHELF_KINDS=['newspaper','eggs','chicken','mutton','cake'];
+const EMOJI={dairy:'🥛',newspaper:'📰',eggs:'🥚',chicken:'🍗',mutton:'🍖',cake:'🎂'};
+const shelves={newspaper:[],eggs:[],chicken:[],mutton:[],cake:[]},shelfCategory={};
 let products=[],dairyProducts=[],cart=[],category='All',settingsReady=false,shop={shopPhone:'',minOrder:0,freeDeliveryMin:1,radiusKm:0,deliveryFee:0,deliveryPincodes:[]};
 const escapeHtml=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>'₹'+Number(n||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
-const wa=text=>'https://wa.me/'+'91'+String(shop.shopPhone).replace(/\D/g,'')+'?text='+encodeURIComponent(text);
+// The number comes from shop settings; config/contact.mjs is the fallback.
+const waNumber=()=>{const d=String(shop.shopPhone||'').replace(/\D/g,'');return d.length===10?'91'+d:d||window.SOKAL_CONTACT?.whatsappDigits||'';};
+const wa=text=>'https://wa.me/'+waNumber()+'?text='+encodeURIComponent(text);
 function flash(message,isError=false){const el=$('flash');el.textContent=message;el.className=isError?'error':'';el.hidden=false;clearTimeout(flash.timeout);flash.timeout=setTimeout(()=>el.hidden=true,6000);}
 async function api(path,options={}){
  // Vercel's protected Preview deployment uses a same-origin authentication
@@ -45,7 +50,7 @@ function sanitizeCart(items){
 }
 function readCart(){try{return sanitizeCart(JSON.parse(localStorage.getItem(KEY)||'[]'));}catch{return [];}}
 function persist(){cart=sanitizeCart(cart);localStorage.setItem(KEY,JSON.stringify(cart));renderCart();}
-const byId=id=>[...products,...dairyProducts].find(p=>String(p.id)===String(id));
+const byId=id=>[...products,...dairyProducts,...Object.values(shelves).flat()].find(p=>String(p.id)===String(id));
 const cartLines=()=>cart.map(c=>({...c,product:byId(c.id)})).filter(c=>c.product);
 function addToCart(id,qty){
  const p=byId(id),n=Number(qty);
@@ -78,10 +83,13 @@ function go(id){
   const count=lines.length;
   const total=lines.reduce((sum,line)=>sum+Math.round(Number(line.product.price)*100)*line.qty,0)/100;
   if(!settingsReady || unavailable || !count || count>40 || total<shop.minOrder){
-   flash(!count?'Your cart is empty. Add a vegetable first.':'Review your cart before checkout.',true);
+   flash(!count?'Your cart is empty. Add an item first.':'Review your cart before checkout.',true);
    id='cart';
    document.querySelectorAll('.screen').forEach(node=>node.classList.toggle('active',node.id===id));
   }
+ }
+ if(id==='checkout'&&typeof planBlocksCheckout==='function'&&planBlocksCheckout()){
+  id='cart';document.querySelectorAll('.screen').forEach(node=>node.classList.toggle('active',node.id===id));
  }
  if(id==='cart'||id==='checkout')renderCart();
  if(typeof onScreen==='function')onScreen(id);
@@ -105,19 +113,45 @@ function renderProducts(){
  }).join(''):'<p>No items are active yet. The owner must enter real prices and stock in Neon before enabling products.</p>';
  $('bucket-product').innerHTML=products.filter(p=>p.stock>0).map(p=>'<option value="'+p.id+'">'+escapeHtml(p.name_en)+' · '+money(p.price)+'</option>').join('');
 }
+// Dairy, newspapers, eggs, chicken, mutton and cakes share one card grid with
+// bilingual search and category chips.
+function productCard(p,kind){
+ const img=typeof p.image_url==='string'&&/^https:\/\//i.test(p.image_url);
+ const picture=img?'<img src="'+escapeHtml(p.image_url)+'" alt="'+escapeHtml(p.name_en)+'" loading="lazy" onerror="this.nextElementSibling.hidden=false;this.remove();">':'';
+ const off=p.stock<1?' disabled':'';
+ return '<article class="product"><div class="visual">'+picture+'<span class="emoji"'+(img?' hidden':'')+'>'+escapeHtml(p.emoji||EMOJI[kind])+'</span>'+
+  (p.stock<1?'<span class="stock-badge">Sold out</span>':'')+'</div>'+
+  '<div class="info"><h3>'+escapeHtml(p.name_en)+' <span lang="bn">'+escapeHtml(p.name_bn)+'</span></h3>'+
+  '<p>'+escapeHtml(p.pack_size||p.category)+'</p><div class="price">'+money(p.price)+' / '+escapeHtml(kind==='newspaper'?'copy':p.unit)+'</div>'+(kind==='newspaper'?'<p class="small">≈ '+money(Number(p.price)*30)+' for 30 days</p>':'')+'</div>'+
+  '<div class="actions"><input type="number" min="1" max="50" value="1" data-qty="'+p.id+'" aria-label="Quantity for '+escapeHtml(p.name_en)+'"'+off+'>'+
+  '<button class="button primary" data-add="'+p.id+'"'+off+'>Add · যোগ</button>'+
+  (['dairy','newspaper','eggs'].includes(kind)&&p.stock>0?'<button type="button" class="button outline" data-pass-add="'+p.id+'">+ Morning Pass</button>':'')+'</div></article>';
+}
+function renderShelf(kind){
+ const grid=$(kind+'-grid');if(!grid)return;
+ const list=kind==='dairy'?dairyProducts.filter(p=>p.stock>0):shelves[kind];
+ const cats=['All',...new Set(list.map(p=>p.category))];
+ if(!cats.includes(shelfCategory[kind]))shelfCategory[kind]='All';
+ const chips=$(kind+'-categories');
+ if(chips)chips.innerHTML=cats.length>2?cats.map(c=>'<button type="button" class="chip'+(shelfCategory[kind]===c?' active':'')+'" data-shelf="'+kind+'" data-shelf-cat="'+escapeHtml(c)+'">'+escapeHtml(c)+'</button>').join(''):'';
+ const q=String($(kind+'-search')?.value||'').toLowerCase().trim();
+ const shown=list.filter(p=>(shelfCategory[kind]==='All'||p.category===shelfCategory[kind])&&[p.name_en,p.name_bn,p.category,p.pack_size].some(x=>String(x||'').toLowerCase().includes(q)));
+ grid.innerHTML=shown.length?shown.map(p=>productCard(p,kind)).join(''):'<p>'+(list.length?'No items match your search.':kind==='newspaper'?'Newspaper delivery opens soon. The shop is setting up copy prices.':'Nothing is available here yet. Please check back soon.')+'</p>';
+}
 function renderDairy(){
  const available=dairyProducts.filter(p=>p.stock>0);
- $('dairy-grid').innerHTML=available.length?available.map(p=>
-  '<article class="product"><div class="visual"><span class="emoji">'+escapeHtml(p.emoji||'🥛')+'</span></div>'+
-  '<div class="info"><h3>'+escapeHtml(p.name_en)+' <span lang="bn">'+escapeHtml(p.name_bn)+'</span></h3>'+
-  '<p>'+escapeHtml(p.pack_size||p.category)+'</p><div class="price">'+money(p.price)+' / '+escapeHtml(p.unit)+'</div></div>'+
-  '<div class="actions"><input type="number" min="1" max="50" value="1" data-qty="'+p.id+'" aria-label="Quantity for '+escapeHtml(p.name_en)+'">'+
-  '<button class="button primary" data-add="'+p.id+'">Add · যোগ</button><button type="button" class="button outline" data-pass-add="'+p.id+'">+ Morning Pass</button></div></article>'
- ).join(''):'<p>No dairy products are active yet. Please check back soon.</p>';
+ renderShelf('dairy');
 
  if(!$('sub-product'))return;
  $('sub-product').innerHTML=available.map(p=>'<option value="'+p.id+'">'+escapeHtml(p.name_en)+' · '+escapeHtml(p.pack_size||p.unit)+' · '+money(p.price)+'</option>').join('');
  $('subscription-submit').disabled=!settingsReady||!available.length;
+}
+async function refreshShelves(){
+ await Promise.all(SHELF_KINDS.filter(kind=>$(kind+'-grid')).map(async kind=>{
+  try{shelves[kind]=(await api('/products?kind='+kind)).products||[];renderShelf(kind);}
+  catch(e){$(kind+'-grid').textContent='Could not load: '+e.message;}
+ }));
+ renderCart();
 }
 async function subscribe(event){
  event.preventDefault();
@@ -174,7 +208,7 @@ function renderCart(){
  const rows=cartLines().filter(x=>x.product.stock>=x.qty);
  const subtotalCents=rows.reduce((sum,x)=>sum+Math.round(Number(x.product.price)*100)*x.qty,0);
  const subtotal=subtotalCents/100,fee=subtotal>=shop.freeDeliveryMin?0:shop.deliveryFee;
- $('cart-lines').innerHTML=rows.length?rows.map(x=>'<div class="cart-line"><div><strong>'+escapeHtml(x.product.name_en)+' · '+escapeHtml(x.product.name_bn)+'</strong><small>'+money(x.product.price)+' / '+escapeHtml(x.product.unit)+'</small><button type="button" class="text-button" data-remove="'+x.id+'">Remove</button></div><input type="number" min="0" max="50" value="'+x.qty+'" aria-label="Quantity" data-line="'+x.id+'"><strong>'+money(x.product.price*x.qty)+'</strong></div>').join(''):'<p>Your cart is empty.</p>';
+ $('cart-lines').innerHTML=rows.length?rows.map(x=>'<div class="cart-line"><div><strong>'+escapeHtml(x.product.name_en)+' · '+escapeHtml(x.product.name_bn)+'</strong><small>'+money(x.product.price)+' / '+escapeHtml(x.product.pack_size||x.product.unit)+'</small><button type="button" class="text-button" data-remove="'+x.id+'">Remove</button></div><input type="number" min="0" max="50" value="'+x.qty+'" aria-label="Quantity" data-line="'+x.id+'"><strong>'+money(x.product.price*x.qty)+'</strong></div>').join(''):'<p>Your cart is empty.</p>';
  const unavailable=[...missing,...soldOut].map(x=>{
   const p=byId(x.id);
   const label=p?escapeHtml(p.name_en)+' · '+escapeHtml(p.name_bn):'Product #'+escapeHtml(x.id);
@@ -197,7 +231,7 @@ function renderCart(){
   subtotal>=shop.freeDeliveryMin?'Free delivery for eligible addresses within '+shop.radiusKm+' km.':
   shop.deliveryFee>0?'Delivery fee is '+money(shop.deliveryFee)+' below '+money(shop.freeDeliveryMin)+'. Delivery availability is confirmed by phone or WhatsApp.':
   'No delivery fee is currently configured. Delivery availability is confirmed by phone or WhatsApp.';
-
+ if(typeof renderDelivery==='function')renderDelivery(rows.length?subtotal+fee:0);
 }
 async function checkout(event){
  event.preventDefault();
@@ -219,6 +253,8 @@ async function checkout(event){
  }
  const btn=$('place-order'),values=Object.fromEntries(new FormData(form));
  values.items=lines.map(x=>({productId:x.id,qty:x.qty}));
+ // Adds delivery dates or surprise gift details; false means fix the form first.
+ if(typeof checkoutExtras==='function'&&!checkoutExtras(values,lines))return;
  btn.disabled=true;btn.textContent='Saving order…';
  let savedOrder=null;
  try{
@@ -236,8 +272,10 @@ async function checkout(event){
  const data=savedOrder;
  $('order-number').textContent=data.orderNo;
  $('success-total').textContent='Total: '+money(data.total);
- const rows=lines.map(x=>x.product.name_en+' × '+x.qty).join('\n');
- $('send-whatsapp').href=wa('Sokal Bela order '+data.orderNo+'\n'+rows+'\nTotal: ₹'+data.total+'\nName: '+values.customerName+'\nPhone: '+values.phone+'\nAddress: '+values.address+'\nPincode: '+values.pincode+'\nDelivery time: '+values.deliverySlot+'\nNotes: '+(values.notes||'-')+(data.payment?'\nPayment: online via Cashfree.':'\nConfirm by WhatsApp, pay cash or UPI on delivery.'));
+ const rows=lines.map(x=>x.product.name_en+(x.product.pack_size?' ('+x.product.pack_size+')':'')+' × '+x.qty).join('\n');
+ const gift=values.isSurpriseGift===true;
+ const extras=typeof orderExtras==='function'?orderExtras(data,values):'';
+ $('send-whatsapp').href=wa('Sokal Bela order '+data.orderNo+'\n'+rows+'\nTotal: ₹'+data.total+'\nName: '+values.customerName+'\nPhone: '+values.phone+'\nAddress: '+values.address+'\nPincode: '+values.pincode+(gift?'':'\nDelivery time: '+values.deliverySlot)+extras+'\nNotes: '+(values.notes||'-')+(data.payment?'\nPayment: online via Cashfree.':gift?'\nI will pay the shop by UPI. Please do not collect cash from the recipient.':'\nConfirm by WhatsApp, pay cash or UPI on delivery.'));
  // Show the saved order number first; then best-effort cleanup.
  go('success');
  try{
@@ -248,6 +286,7 @@ async function checkout(event){
   cart=[];
   persist();
   form.reset();
+  if(typeof afterOrder==='function')afterOrder();
  }catch(e){console.warn('Order confirmed; cart cleanup failed');}
  $('send-whatsapp').focus();
  if(data.payment&&typeof launchCashfree==='function')launchCashfree(data.payment).catch(e=>flash(e.message,true));
@@ -257,7 +296,7 @@ async function lookup(event){
  event.preventDefault();const f=new FormData(event.currentTarget);
  $('lookup-result').textContent='Checking…';
  try{const d=await api('/order-lookup?phone='+encodeURIComponent(f.get('phone'))+'&order_no='+encodeURIComponent(f.get('order_no')));
- $('lookup-result').textContent='Order '+d.order.order_no+' · '+d.order.status+' · '+money(d.order.total)+' · '+d.order.delivery_slot;}
+ $('lookup-result').textContent='Order '+d.order.order_no+' · '+d.order.status+' · '+money(d.order.total)+' · '+d.order.delivery_slot+(d.order.is_surprise_gift?' · 🎁 Surprise gift':'');}
  catch(e){$('lookup-result').textContent=e.message;}
 }
 async function enquiry(event){
@@ -279,6 +318,7 @@ async function start(){
  cart=readCart();renderBaskets();renderCart();
  document.addEventListener('click',event=>{
   const nav=event.target.closest('[data-go]');if(nav){event.preventDefault();go(nav.dataset.go);return;}
+  const shelfChip=event.target.closest('[data-shelf-cat]');if(shelfChip){shelfCategory[shelfChip.dataset.shelf]=shelfChip.dataset.shelfCat;renderShelf(shelfChip.dataset.shelf);return;}
   const cat=event.target.closest('[data-cat]');if(cat){category=cat.dataset.cat;renderProducts();return;}
   const add=event.target.closest('[data-add]');if(add){addToCart(add.dataset.add,document.querySelector('[data-qty="'+add.dataset.add+'"]')?.value);return;}
   const basket=event.target.closest('[data-basket]');if(basket){addBasket(Number(basket.dataset.basket));return;}
@@ -286,6 +326,7 @@ async function start(){
  });
  document.addEventListener('change',event=>{if(event.target.matches('[data-line]'))setQty(event.target.dataset.line,event.target.value);});
  $('search').addEventListener('input',renderProducts);
+ document.addEventListener('input',event=>{const kind=event.target.dataset?.shelfSearch;if(kind)renderShelf(kind);});
  $('bucket-form').addEventListener('submit',event=>{event.preventDefault();addToCart($('bucket-product').value,Number($('bucket-qty').value));});
  $('checkout-form').addEventListener('submit',checkout);
  if($('subscription-form'))$('subscription-form').addEventListener('submit',subscribe);
@@ -304,6 +345,7 @@ async function start(){
  }catch(e){flash('Settings: '+e.message,true);$('banner').textContent='Store temporarily unavailable';}
  try{await refresh();}catch(e){$('product-grid').textContent='Could not load vegetables: '+e.message;flash(e.message,true);}
  try{await refreshDairy();}catch(e){$('dairy-grid').textContent='Could not load dairy: '+e.message;}
+ await refreshShelves();
  try{await refreshKitchen();}catch(e){$('kitchen-grid').textContent='Could not load kitchen items: '+e.message;}
 }
 document.addEventListener('DOMContentLoaded',async()=>{await start();if(typeof initAccount==='function')initAccount();});
