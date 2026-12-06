@@ -185,7 +185,12 @@ VIEWS.products = async () => {
     '<label>Unit<select name="unit">' + unitOptions(editing.unit) + '</select></label>' + field('pack_size', 'Pack size', editing.pack_size, 40) + field('emoji', 'Emoji', editing.emoji, 8) +
     '<label>Image URL (https)<input name="imageUrl" maxlength="500" value="' + esc(editing.image_url) + '"></label>' +
     '<button class="btn primary" type="submit">Save details</button><button class="btn" type="button" data-edit="">Cancel</button></form></section>' : '';
-  return '<div class="toolbar"><div class="seg kinds">' + KINDS.map(([k, n]) => '<button data-kind="' + k + '" aria-pressed="' + (kind === k) + '">' + n + '</button>').join('') + '</div><span class="sub">Set a price above ₹0 to switch a product on. Customers only see active products.</span></div>' + editor +
+  const groupOf = k => ['vegetable'].includes(k) ? 'vegetable' : k === 'cake' ? 'cake' : 'pass';
+  const group = groupOf(kind);
+  const groups = [['vegetable', '🥬 Vegetables'], ['pass', '🌅 Morning Pass'], ['cake', '🎂 Cakes']];
+  const groupBar = '<div class="seg" role="group" aria-label="Section">' + groups.map(([g, n]) => '<button data-kind="' + (g === 'pass' ? (group === 'pass' ? kind : 'dairy') : g) + '" aria-pressed="' + (group === g) + '">' + n + '</button>').join('') + '</div>';
+  const subBar = group === 'pass' ? '<div class="seg kinds" role="group" aria-label="Morning Pass items">' + KINDS.filter(k => groupOf(k[0]) === 'pass').map(([k, n]) => '<button data-kind="' + k + '" aria-pressed="' + (kind === k) + '">' + n + '</button>').join('') + '</div>' : '';
+  return '<div class="toolbar">' + groupBar + subBar + '</div><p class="sub">Set a price above ₹0 to switch a product on. Customers only see active products.</p>' + editor +
     '<section class="panel scroll"><table class="tbl"><thead><tr><th>Product</th><th>Price (₹)</th><th>Stock</th><th>Active</th><th></th></tr></thead><tbody>' +
     (r.products.map(p => '<tr data-prow="' + p.id + '"><td>' + esc(p.emoji) + ' <strong>' + esc(p.name_en) + '</strong> <span lang="bn">' + esc(p.name_bn) + '</span><small>' + esc(p.category) + ' · per ' + esc(p.pack_size || p.unit) + '</small></td>' +
       '<td><input class="inl" type="number" min="0" step="0.5" value="' + esc(p.price) + '" data-f="price" aria-label="Price"></td><td><input class="inl sm" type="number" min="0" step="1" value="' + p.stock + '" data-f="stock" aria-label="Stock"></td>' +

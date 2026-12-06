@@ -24,3 +24,10 @@
 
 ## Check
 `node --test --test-concurrency=1 tests/*.test.cjs` against a fresh database with schema, seed, phase2, phase5-operations, phase3 and phase6 applied.
+
+## Where things live (storefront and admin)
+- **Storefront tabs:** Vegetables · Morning Pass · Send a Cake · Kitchen. Dairy, Newspaper, Eggs, Chicken and Mutton are shelves inside **Morning Pass**. Dairy, newspapers and eggs can be added to a recurring pass; chicken and mutton go to the cart for a chosen date.
+- **Cakes** are only sold as surprise gifts for a loved one, and a cake order cannot be mixed with other items (the server enforces both rules).
+- **Admin console:** `https://<your-domain>/admin` (staff login: mobile number + password of a user whose `users.role='admin'`). Make an account admin with `UPDATE users SET role='admin' WHERE phone='YOUR_10_DIGIT_NUMBER';` or `DATABASE_URL=… node scripts/make-admin.js YOUR_NUMBER`, then sign out and in.
+- **Products & prices** in the admin has three groups: Vegetables, Morning Pass (Milk & dairy, Newspapers, Eggs, Chicken, Mutton) and Cakes. Each lets you change price, stock and on/off, edit name, category, unit, pack size, emoji and image, and add or switch off items.
+- `/neon-admin/` is the separate owner console (campaigns, enquiries, kitchen, shop settings).

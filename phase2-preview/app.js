@@ -56,6 +56,9 @@ function addToCart(id,qty){
  const p=byId(id),n=Number(qty);
  if(!p||p.stock<1)return flash('Product is not currently available.',true);
  if(!Number.isInteger(n)||n<1||n>50)return flash('Quantity must be 1 to 50.',true);
+ const cakeInCart=cart.some(x=>byId(x.id)?.kind==='cake'),otherInCart=cart.some(x=>byId(x.id)&&byId(x.id).kind!=='cake');
+ if(p.kind==='cake'&&otherInCart)return flash('Cakes are sent as gifts on their own. Please order your groceries first, then send the cake.',true);
+ if(p.kind!=='cake'&&cakeInCart)return flash('Your basket has a gift cake. Check out the cake first, then order other items.',true);
  const item=cart.find(x=>x.id===String(id)),newQty=Math.min(50,p.stock,(item?.qty||0)+n);
  if(item)item.qty=newQty;else cart.push({id:String(id),qty:newQty});
  persist();flash('Added to basket · ঝুড়িতে যোগ হয়েছে');
@@ -68,7 +71,15 @@ function setQty(id,qty){
  if(n<=0){cart=cart.filter(x=>x.id!==String(id));persist();return;}
  item.qty=Math.min(50,byId(id)?.stock||n,n);persist();
 }
+const PASS_SHELVES=['dairy','newspaper','eggs','chicken','mutton'];
+// Dairy, newspapers, eggs, chicken and mutton live inside the Morning Pass screen.
+function passShelf(kind){
+ if(!PASS_SHELVES.includes(kind))kind='dairy';
+ document.querySelectorAll('.pass-shelf').forEach(node=>{node.hidden=node.id!=='shelf-'+kind;});
+ document.querySelectorAll('[data-pass-shelf]').forEach(node=>{const on=node.dataset.passShelf===kind;node.classList.toggle('active',on);node.setAttribute('aria-pressed',String(on));});
+}
 function go(id){
+ if(PASS_SHELVES.includes(id)){passShelf(id);id='pass';}
  if(id==='products'){go('vegetables');requestAnimationFrame(()=>$('products').scrollIntoView({behavior:'smooth'}));return;}
  if(id==='bulk'||id==='catering'){
   $('request-title').textContent=id==='bulk'?'🌾 Bulk Orders · পাইকারি অর্ডার':'🍽️ Catering Enquiry · ক্যাটারিং';
@@ -124,7 +135,7 @@ function productCard(p,kind){
   '<div class="info"><h3>'+escapeHtml(p.name_en)+' <span lang="bn">'+escapeHtml(p.name_bn)+'</span></h3>'+
   '<p>'+escapeHtml(p.pack_size||p.category)+'</p><div class="price">'+money(p.price)+' / '+escapeHtml(kind==='newspaper'?'copy':p.unit)+'</div>'+(kind==='newspaper'?'<p class="small">≈ '+money(Number(p.price)*30)+' for 30 days</p>':'')+'</div>'+
   '<div class="actions"><input type="number" min="1" max="50" value="1" data-qty="'+p.id+'" aria-label="Quantity for '+escapeHtml(p.name_en)+'"'+off+'>'+
-  '<button class="button primary" data-add="'+p.id+'"'+off+'>Add · যোগ</button>'+
+  '<button class="button primary" data-add="'+p.id+'"'+off+'>'+(kind==='cake'?'Send this cake · পাঠান':'Add · যোগ')+'</button>'+
   (['dairy','newspaper','eggs'].includes(kind)&&p.stock>0?'<button type="button" class="button outline" data-pass-add="'+p.id+'">+ Morning Pass</button>':'')+'</div></article>';
 }
 function renderShelf(kind){
@@ -318,6 +329,8 @@ async function start(){
  cart=readCart();renderBaskets();renderCart();
  document.addEventListener('click',event=>{
   const nav=event.target.closest('[data-go]');if(nav){event.preventDefault();go(nav.dataset.go);return;}
+  const shelfTab=event.target.closest('[data-pass-shelf]');if(shelfTab){passShelf(shelfTab.dataset.passShelf);return;}
+  if(event.target.closest('[data-pass-jump]')){$('pass-builder')?.scrollIntoView({behavior:'smooth'});return;}
   const shelfChip=event.target.closest('[data-shelf-cat]');if(shelfChip){shelfCategory[shelfChip.dataset.shelf]=shelfChip.dataset.shelfCat;renderShelf(shelfChip.dataset.shelf);return;}
   const cat=event.target.closest('[data-cat]');if(cat){category=cat.dataset.cat;renderProducts();return;}
   const add=event.target.closest('[data-add]');if(add){addToCart(add.dataset.add,document.querySelector('[data-qty="'+add.dataset.add+'"]')?.value);return;}
