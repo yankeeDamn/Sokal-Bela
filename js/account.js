@@ -147,6 +147,8 @@ async function loadPassCatalog() {
 
 /* ---------- Screens ---------- */
 function authForm() {
+  if (acct.authMode === 'forgot') return forgotForm();
+  if (acct.authMode === 'reset') return resetForm();
   const login = acct.authMode === 'login';
   return '<div class="auth-card"><h1>' + (login ? '👤 Sign in · সাইন ইন' : '✨ Create account · নতুন অ্যাকাউন্ট') + '</h1>' +
     '<p>Track your orders, manage your Morning Pass and check out faster.</p>' +
@@ -158,12 +160,54 @@ function authForm() {
     '<label class="trap" aria-hidden="true">Leave blank<input name="website" tabindex="-1" autocomplete="off"></label>' +
     '<button class="button primary wide" type="submit">' + (login ? 'Sign in' : 'Create account') + '</button></form>' +
     '<p class="auth-switch">' + (login ? 'New here? <button type="button" class="text-button" data-auth-mode="signup">Create an account</button>' : 'Already registered? <button type="button" class="text-button" data-auth-mode="login">Sign in</button>') + '</p>' +
-    '<p class="small">Forgot your password? Call or WhatsApp the shop and we will help you reset it.</p></div>';
+    (login ? '<p class="small"><button type="button" class="text-button" data-auth-mode="forgot">Forgot your password? · পাসওয়ার্ড ভুলে গেছেন?</button></p>' : '') + '</div>';
+}
+function forgotForm() {
+  const sent = acct.forgotSent;
+  const shopWa = typeof wa === 'function' ? wa('Hello Sokal Bela, I forgot my password. My mobile number is ' + (acct.forgotPhone || '') + '. Please send me a reset link.') : '#';
+  return '<div class="auth-card"><h1>🔑 Reset password · পাসওয়ার্ড রিসেট</h1>' +
+    (sent
+      ? '<p class="notice">If an email is saved on that account, we have sent a reset link to it. It works once and expires in 1 hour. Check your spam folder too.</p>' +
+        '<p>No email on your account? Ask the shop and we will send you a link.</p><p><a class="button whats wide" target="_blank" rel="noopener noreferrer" href="' + esc(shopWa) + '">Ask the shop on WhatsApp</a></p>'
+      : '<p>Enter your mobile number. If your account has an email, we will send a reset link there.</p>' +
+        '<form id="auth-form" class="form-grid" novalidate>' +
+        '<label class="field wide">Mobile number · ফোন<input name="phone" inputmode="numeric" maxlength="10" pattern="[6-9][0-9]{9}" required autocomplete="tel-national" placeholder="10-digit mobile"></label>' +
+        '<label class="trap" aria-hidden="true">Leave blank<input name="website" tabindex="-1" autocomplete="off"></label>' +
+        '<button class="button primary wide" type="submit">Send reset link</button></form>' +
+        '<p class="small">No email on your account? <a target="_blank" rel="noopener noreferrer" href="' + esc(typeof wa === 'function' ? wa('Hello Sokal Bela, I forgot my password. Please send me a reset link.') : '#') + '">Ask the shop on WhatsApp</a> and we will send you a link.</p>') +
+    '<p class="auth-switch"><button type="button" class="text-button" data-auth-mode="login">← Back to sign in</button></p></div>';
+}
+function resetForm() {
+  return '<div class="auth-card"><h1>🔑 Choose a new password · নতুন পাসওয়ার্ড</h1>' +
+    '<form id="auth-form" class="form-grid" novalidate>' +
+    '<label class="field wide">New password<input name="newPassword" type="password" minlength="8" maxlength="128" required autocomplete="new-password"><small>At least 8 characters.</small></label>' +
+    '<label class="field wide">Repeat new password<input name="repeat" type="password" minlength="8" maxlength="128" required autocomplete="new-password"></label>' +
+    '<label class="trap" aria-hidden="true">Leave blank<input name="website" tabindex="-1" autocomplete="off"></label>' +
+    '<button class="button primary wide" type="submit">Save new password</button></form></div>';
 }
 async function submitAuth(event) {
   event.preventDefault();
   const form = event.target, values = Object.fromEntries(new FormData(form)), btn = form.querySelector('button[type=submit]');
+  if (acct.authMode === 'reset') {
+    if ((values.newPassword || '').length < 8) return flash('Password must be at least 8 characters.', true);
+    if (values.newPassword !== values.repeat) return flash('The two passwords do not match.', true);
+    btn.disabled = true;
+    try {
+      await api('/auth?action=reset', { method: 'POST', body: JSON.stringify({ token: acct.resetToken, newPassword: values.newPassword, website: values.website }) });
+      acct.resetToken = null; acct.authMode = 'login'; renderAccount();
+      flash('Password changed. Please sign in with your new password.');
+    } catch (e) { flash(e.message, true); btn.disabled = false; }
+    return;
+  }
   if (!/^[6-9][0-9]{9}$/.test(values.phone || '')) return flash('Enter a valid 10-digit mobile number.', true);
+  if (acct.authMode === 'forgot') {
+    btn.disabled = true;
+    try {
+      await api('/auth?action=forgot', { method: 'POST', body: JSON.stringify({ phone: values.phone, website: values.website }) });
+      acct.forgotPhone = values.phone; acct.forgotSent = true; renderAccount();
+    } catch (e) { flash(e.message, true); btn.disabled = false; }
+    return;
+  }
   if ((values.password || '').length < 8) return flash('Password must be at least 8 characters.', true);
   btn.disabled = true;
   try {
@@ -332,7 +376,7 @@ function prepareCheckout() {
 function bindAccountEvents() {
   document.addEventListener('click', async event => {
     const t = event.target;
-    const mode = t.closest('[data-auth-mode]'); if (mode) { acct.authMode = mode.dataset.authMode; renderAccount(); return; }
+    const mode = t.closest('[data-auth-mode]'); if (mode) { acct.authMode = mode.dataset.authMode; acct.forgotSent = false; renderAccount(); return; }
     const tab = t.closest('[data-acct-tab]'); if (tab) { acct.tab = tab.dataset.acctTab; renderAccount(); return; }
     const addBtn = t.closest('[data-pass-add]');
     if (addBtn) { const card = addBtn.closest('.product'); const q = Number(card?.querySelector('[data-qty]')?.value) || 1; addToPass(addBtn.dataset.passAdd, Math.max(1, Math.min(50, q))); renderPass(); return; }
@@ -376,10 +420,25 @@ function bindAccountEvents() {
   });
 }
 
+// A reset link looks like /#reset=TOKEN. The token is read once and removed from the address bar.
+function takeResetToken() {
+  const m = /^#reset=([A-Za-z0-9_-]{40,64})$/.exec(location.hash || '');
+  if (!m) return false;
+  history.replaceState(null, '', location.pathname + location.search);
+  acct.resetToken = m[1]; acct.authMode = 'reset';
+  return true;
+}
+async function openResetLink() {
+  if (!takeResetToken()) return;
+  if (acct.user) { try { await api('/auth?action=logout', { method: 'POST', body: '{}' }); } catch {} setUser(null); }
+  go('account'); renderAccount();
+}
 async function initAccount() {
   loadDraft(); loadSchedule(); bindAccountEvents();
   await Promise.all([loadMe(), loadPassCatalog(), api('/payments?action=config').then(c => { acct.online = c.online; acct.mode = c.mode; }).catch(() => { acct.online = false; })]);
   renderDraftSummary(); renderCart();
+  await openResetLink();
+  window.addEventListener('hashchange', openResetLink);
   await refreshGatepass();
   await handlePaymentReturn();
 }
