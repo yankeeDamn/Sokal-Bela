@@ -224,7 +224,7 @@ VIEWS.customers = async () => {
   const f = filt('customers'), r = await api('users', { query: { q: f.q || '', offset: f.offset || 0 } });
   return '<div class="toolbar"><input id="f-q" placeholder="Search name or phone" value="' + esc(f.q || '') + '"><button class="btn" data-apply="customers">Search</button></div><section class="panel scroll"><table class="tbl"><thead><tr><th>Customer</th><th>Joined</th><th>Last sign-in</th><th class="num">Orders</th><th class="num">Passes</th><th>Status</th><th></th></tr></thead><tbody>' +
     (r.users.map(u => '<tr><td><strong>' + esc(u.name) + '</strong> ' + (u.role === 'admin' ? '<span class="badge blue">Admin</span>' : '') + '<small><a href="tel:' + esc(u.phone) + '">' + esc(u.phone) + '</a>' + (u.email ? ' · ' + esc(u.email) : '') + '</small></td><td>' + dt(u.created_at) + '</td><td>' + dt(u.last_login_at) + '</td><td class="num">' + u.orders + '</td><td class="num">' + u.passes + '</td><td>' + badge(u.status) + '</td><td>' +
-      (u.role === 'customer' ? '<button class="btn small' + (u.status === 'active' ? ' danger' : '') + '" data-user="' + u.id + '" data-to="' + (u.status === 'active' ? 'blocked' : 'active') + '">' + (u.status === 'active' ? 'Block' : 'Unblock') + '</button>' : '') + '</td></tr>').join('') || '<tr><td colspan="7" class="empty">No customers yet.</td></tr>') + '</tbody></table></section>' + pager('customers', f.offset || 0, r.users.length);
+      (u.role === 'customer' && u.status === 'active' ? '<button class="btn small" data-reset="' + u.id + '" data-name="' + esc(u.name) + '" data-phone="' + esc(u.phone) + '">Reset password</button> ' : '') + (u.role === 'customer' ? '<button class="btn small' + (u.status === 'active' ? ' danger' : '') + '" data-user="' + u.id + '" data-to="' + (u.status === 'active' ? 'blocked' : 'active') + '">' + (u.status === 'active' ? 'Block' : 'Unblock') + '</button>' : '') + '</td></tr>').join('') || '<tr><td colspan="7" class="empty">No customers yet.</td></tr>') + '</tbody></table></section>' + pager('customers', f.offset || 0, r.users.length);
 };
 VIEWS.payments = async () => {
   const r = await api('payments', { query: { offset: filt('payments').offset || 0 } });
@@ -266,6 +266,23 @@ document.addEventListener('click', async e => {
   if (sub) { if (sub.dataset.confirm && !confirm(sub.dataset.confirm)) return; return act('subscription-status', { id: sub.dataset.sub, status: sub.dataset.to }, 'Pass updated'); }
   const sp = t.closest('[data-subpause]');
   if (sp) { const until = prompt('Pause until which date? (YYYY-MM-DD)'); if (until) return act('subscription-status', { id: sp.dataset.subpause, status: 'paused', pausedUntil: until.trim() }, 'Pass paused'); return; }
+  const rs = t.closest('[data-reset]');
+  if (rs) {
+    if (!confirm('Create a one-time reset link for ' + rs.dataset.name + '? Any earlier link stops working.')) return;
+    try {
+      const r = await api('reset-link', { method: 'POST', body: { id: rs.dataset.reset } });
+      const link = location.origin + '/#reset=' + r.token;
+      const text = 'Hello ' + r.name + ', use this link to choose a new Sokal Bela password. It works once and expires in ' + r.minutes / 60 + ' hours: ' + link;
+      const box = document.createElement('dialog'); box.className = 'reset-box';
+      box.innerHTML = '<h3>Reset link for ' + esc(r.name) + '</h3><p>Send this link to the customer privately. It works once and expires in ' + (r.minutes / 60) + ' hours. It will not be shown again.</p><textarea readonly rows="4" style="width:100%">' + esc(link) + '</textarea><p><a class="btn primary" target="_blank" rel="noopener noreferrer" href="https://wa.me/' + '91' + esc(r.phone) + '?text=' + encodeURIComponent(text) + '">Send on WhatsApp</a> <button class="btn" data-copy>Copy link</button> <button class="btn" data-close>Close</button></p>';
+      document.body.appendChild(box); box.showModal();
+      box.onclick = async ev => {
+        if (ev.target.closest('[data-copy]')) { try { await navigator.clipboard.writeText(link); toast('Link copied'); } catch { box.querySelector('textarea').select(); toast('Select and copy the link', true); } }
+        if (ev.target.closest('[data-close]')) { box.close(); box.remove(); }
+      };
+    } catch (e) { toast(e.message, true); }
+    return;
+  }
   const us = t.closest('[data-user]'); if (us) { if (us.dataset.to === 'blocked' && !confirm('Block this customer? They will be signed out.')) return; return act('user-status', { id: us.dataset.user, status: us.dataset.to }, 'Customer updated'); }
   const ed = t.closest('[data-edit]'); if (ed) { state.page.products = filt('products', { edit: ed.dataset.edit }); return render(); }
   const gr = t.closest('[data-grant]');
