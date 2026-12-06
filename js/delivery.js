@@ -19,9 +19,12 @@ function loadPlan() {
   } catch { /* keep defaults */ }
 }
 const cartHasCake = () => cartLines().some(l => l.product.kind === 'cake');
-const giftActive = () => plan.gift && cartHasCake();
+// Cakes are only sold as surprise gifts, and they are sent on their own.
+const giftActive = () => cartHasCake();
+const cakeMix = () => cartHasCake() && cartLines().some(l => l.product.kind !== 'cake');
 const deliveryCount = () => !giftActive() && plan.mode === 'dates' ? Math.max(1, plan.dates.length) : 1;
-const planBlocksCheckout = () => !giftActive() && plan.mode === 'weekly';
+const weeklyPlan = () => !giftActive() && plan.mode === 'weekly';
+const planBlocksCheckout = () => cakeMix() || weeklyPlan();
 
 function planText() {
   if (giftActive()) return '🎁 Surprise gift: date and time are chosen at checkout.';
@@ -30,7 +33,8 @@ function planText() {
   return '🚚 One delivery. Enter your preferred time at checkout.';
 }
 function scheduleControls() {
-  if (giftActive()) return '<p>' + planText() + '</p><button type="button" class="text-button" data-gift-cancel>Not a gift? Deliver to me instead</button>';
+  if (cakeMix()) return '<p class="notice">🎂 Cakes are sent as gifts on their own. Remove the cake or the other items to continue.</p>';
+  if (giftActive()) return '<p>' + planText() + '</p>';
   const mode = (id, text) => '<label><input type="radio" name="plan-mode" data-plan-mode="' + id + '"' + (plan.mode === id ? ' checked' : '') + '> ' + text + '</label>';
   let extra = '';
   if (plan.mode === 'dates') {
@@ -49,16 +53,14 @@ function scheduleControls() {
 // Called by renderCart() with the total of one delivery.
 function renderDelivery(perDelivery) {
   const box = $('cart-schedule'); if (!box) return;
-  const empty = !cartLines().length, gift = giftActive(), weekly = planBlocksCheckout(), n = deliveryCount();
+  const empty = !cartLines().length, gift = giftActive(), weekly = weeklyPlan(), mixed = cakeMix(), n = deliveryCount();
   const grand = n > 1 ? '<p class="multi-total"><strong>' + n + ' deliveries × ' + money(perDelivery) + ' = ' + money(perDelivery * n) + '</strong></p>' : '';
   box.hidden = empty;
   box.innerHTML = empty ? '' : scheduleControls() + grand;
-  $('checkout-go').hidden = !empty && weekly;
+  $('checkout-go').hidden = !empty && (weekly || mixed);
   $('weekly-go').hidden = empty || !weekly;
   $('checkout-schedule').innerHTML = '<p>' + planText() + '</p>' + grand;
 
-  $('gift-toggle-row').hidden = !cartHasCake();
-  $('gift-toggle').checked = plan.gift;
   const fields = $('gift-fields');
   fields.hidden = fields.disabled = !gift;
   $('gift-date').min = istDate(1); $('gift-date').max = istDate(60);
@@ -166,8 +168,6 @@ async function buyGatepass(button) {
 document.addEventListener('click', event => {
   const t = event.target;
   const buy = t.closest('[data-gatepass-buy]'); if (buy) { buyGatepass(buy); return; }
-  if (t.closest('[data-gift-start]')) { plan.gift = true; savePlan(); renderCart(); flash('Add a cake, then enter the recipient details at checkout.'); return; }
-  if (t.closest('[data-gift-cancel]')) { plan.gift = false; savePlan(); renderCart(); return; }
   if (t.closest('[data-plan-date-add]')) {
     const value = $('plan-date').value;
     if (!value || value < istDate(0) || value > istDate(60)) return flash('Pick a date within the next 60 days.', true);
@@ -187,7 +187,6 @@ document.addEventListener('change', event => {
     plan.days = t.checked ? [...new Set([...plan.days, d])].sort() : plan.days.filter(x => x !== d);
     savePlan(); renderCart(); return;
   }
-  if (t.id === 'gift-toggle') { plan.gift = t.checked; savePlan(); renderCart(); }
 });
 // Deferred scripts all run before DOMContentLoaded, so istDate() exists by then.
 document.addEventListener('DOMContentLoaded', loadPlan);

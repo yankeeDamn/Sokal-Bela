@@ -191,6 +191,12 @@ test('surprise cake goes to the recipient, is flagged, and COD is not auto-marke
   const a = await boss(), u = await signup(), cake = await product('cake', 600), veg = await product('vegetable', 600);
   const body = (items, g = recipient()) => ({ ...buyer(u), deliverySlot: undefined, items, isSurpriseGift: true, giftDetails: g });
   assert.equal((await call(orders, 'POST', { body: body([{ productId: veg, qty: 1 }]) })).status, 400, 'needs a cake');
+  // Cakes are only sold as gifts, and only on their own.
+  const plain = { ...buyer(u), items: [{ productId: cake, qty: 1 }] };
+  const noGift = await call(orders, 'POST', { cookie: u.cookie, body: plain });
+  assert.equal(noGift.status, 400); assert.equal(noGift.payload.code, 'GIFT_REQUIRED');
+  const mixed = await call(orders, 'POST', { cookie: u.cookie, body: body([{ productId: cake, qty: 1 }, { productId: veg, qty: 1 }]) });
+  assert.equal(mixed.status, 400); assert.equal(mixed.payload.code, 'CAKE_ALONE');
   for (const bad of [{ deliveryDate: today }, { recipientPhone: '123' }, { timeSlot: 'whenever' }, { recipientName: '' }])
     assert.equal((await call(orders, 'POST', { body: body([{ productId: cake, qty: 1 }], { ...recipient(), ...bad }) })).status, 400, JSON.stringify(bad));
   assert.equal((await call(orders, 'POST', { body: body([{ productId: cake, qty: 1 }], { ...recipient(), recipientPincode: '999999' }) })).status, 422);

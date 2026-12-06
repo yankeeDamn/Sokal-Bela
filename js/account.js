@@ -236,9 +236,9 @@ async function post(path, body) { return api(path, { method: 'POST', body: JSON.
 
 /* ---------- Morning Pass builder ---------- */
 function renderPass() {
-  const box = $('pass');
+  const box = $('pass-builder') || $('pass');
   if (!acct.user) {
-    box.innerHTML = '<h1>🌅 Morning Pass · সকালের পাস</h1><p>Milk, ghee, paneer and your daily newspaper at your door every morning. Sign in to build your pass and manage it later.</p>' +
+    box.innerHTML = '<h2>Build your Morning Pass</h2><p>Sign in to turn milk, newspaper and eggs into a pass delivered every morning, and to manage it later.</p>' +
       '<button class="button primary" type="button" id="pass-signin">Sign in or create an account</button>';
     $('pass-signin').onclick = () => { acct.afterAuth = 'pass'; acct.authMode = 'login'; go('account'); };
     return;
@@ -246,10 +246,10 @@ function renderPass() {
   const { lines, perDelivery } = draftTotals();
   const all = [...acct.dairy, ...acct.papers, ...acct.eggs, ...acct.veg];
   const start = istDate(1), u = acct.user;
-  box.innerHTML = '<h1>🌅 Morning Pass · সকালের পাস</h1><p>Pick what you want each morning. The shop confirms availability and your final schedule, then you can pay online or on delivery. Pause or cancel any time.</p>' +
+  box.innerHTML = '<h2>Build your Morning Pass</h2><p>Pick what you want each morning. The shop confirms availability and your final schedule, then you can pay online or on delivery. Pause or cancel any time.</p>' +
     '<h2>1. Your morning basket</h2>' +
     (lines.length ? '<div class="cards single">' + lines.map(l => '<div class="cart-line"><div><strong>' + esc(l.p.name_en) + ' · ' + esc(l.p.name_bn) + '</strong><small>' + esc(l.p.pack_size || l.p.unit) + ' · ' + money(l.p.price) + ' each</small><button type="button" class="text-button" data-pass-remove="' + l.id + '">Remove</button></div>' +
-      '<input type="number" min="1" max="50" value="' + l.qty + '" data-pass-qty="' + l.id + '" aria-label="Quantity"><strong>' + money(Number(l.p.price) * l.qty) + '</strong></div>').join('') + '</div>' : '<p class="notice">Your pass is empty. Add something below, or from the Dairy and Newspaper tabs.</p>') +
+      '<input type="number" min="1" max="50" value="' + l.qty + '" data-pass-qty="' + l.id + '" aria-label="Quantity"><strong>' + money(Number(l.p.price) * l.qty) + '</strong></div>').join('') + '</div>' : '<p class="notice">Your pass is empty. Add something below, or press “+ Morning Pass” on any item above.</p>') +
     (all.length ? '<div class="add-row"><label class="field">Add a product<select id="pass-add-select">' +
       (acct.dairy.length ? '<optgroup label="Milk, ghee &amp; dairy">' + acct.dairy.map(p => '<option value="' + p.id + '">' + esc(p.name_en) + ' · ' + esc(p.pack_size || p.unit) + ' · ' + money(p.price) + '</option>').join('') + '</optgroup>' : '') +
       [['Newspapers', acct.papers], ['Eggs', acct.eggs], ['Vegetables', acct.veg]].map(([name, list]) => list.length ? '<optgroup label="' + name + '">' + list.map(p => '<option value="' + p.id + '">' + esc(p.name_en) + ' · ' + esc(p.pack_size || p.unit) + ' · ' + money(p.price) + '</option>').join('') + '</optgroup>' : '').join('') +
@@ -309,8 +309,8 @@ async function submitPass(event) {
 /* ---------- Navigation hook (called by app.js go()) ---------- */
 function onScreen(id) {
   if (id === 'account') renderAccount();
-  else if (id === 'pass') renderPass();
-  else if (id === 'newspaper') renderDraftSummary();
+  else if (id === 'pass') { renderPass(); renderDraftSummary(); }
+  
   else if (id === 'checkout') { prepareCheckout(); renderCart(); }
 }
 function prepareCheckout() {
@@ -335,7 +335,7 @@ function bindAccountEvents() {
     const mode = t.closest('[data-auth-mode]'); if (mode) { acct.authMode = mode.dataset.authMode; renderAccount(); return; }
     const tab = t.closest('[data-acct-tab]'); if (tab) { acct.tab = tab.dataset.acctTab; renderAccount(); return; }
     const addBtn = t.closest('[data-pass-add]');
-    if (addBtn) { const card = addBtn.closest('.product'); const q = Number(card?.querySelector('[data-qty]')?.value) || 1; addToPass(addBtn.dataset.passAdd, Math.max(1, Math.min(50, q))); return; }
+    if (addBtn) { const card = addBtn.closest('.product'); const q = Number(card?.querySelector('[data-qty]')?.value) || 1; addToPass(addBtn.dataset.passAdd, Math.max(1, Math.min(50, q))); renderPass(); return; }
     const rm = t.closest('[data-pass-remove]'); if (rm) { acct.draft = acct.draft.filter(x => x.id !== rm.dataset.passRemove); saveDraft(); renderPass(); return; }
     if (t.id === 'pass-add-btn') { addToPass($('pass-add-select').value, Math.max(1, Math.min(50, Number($('pass-add-qty').value) || 1))); renderPass(); return; }
     if (t.id === 'logout-btn') { try { await post('/auth?action=logout', {}); } catch { /* cookie cleared server-side when reachable */ } setUser(null); acct.afterAuth = null; renderAccount(); flash('Signed out.'); return; }
