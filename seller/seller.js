@@ -10,7 +10,7 @@ const TONES = { new: 'amber', confirmed: 'blue', out_for_delivery: 'blue', deliv
 const badge = v => '<span class="badge ' + (TONES[v] || 'grey') + '">' + esc(pretty(v)) + '</span>';
 const ORDER_STATUSES = ['new', 'confirmed', 'out_for_delivery', 'delivered', 'cancelled'];
 const KIND_LABEL = { vegetable: '🥬 Vegetables', dairy: '🥛 Dairy', eggs: '🥚 Eggs', chicken: '🍗 Chicken', mutton: '🍖 Mutton', grocery: '🛒 Grocery', other: '📦 Other' };
-const state = { view: 'overview', shop: null, user: null, signup: false, edit: '', orderStatus: '' };
+const state = { view: 'overview', shop: null, user: null, signup: false, edit: '', orderStatus: '', stockFilter: '', search: '' };
 
 async function api(action, { method = 'GET', query = {}, body } = {}) {
   let res;
@@ -129,9 +129,9 @@ VIEWS.orders = async () => {
       : '<p class="empty">No orders' + (state.orderStatus ? ' with this status' : ' yet') + '.</p>') + '</section>';
 };
 
-/* ---------- Products ---------- */
+/* ---------- Products & inventory ---------- */
 VIEWS.products = async () => {
-  const r = await api('products');
+  const r = await api('products', { query: { stock: state.stockFilter || '', q: state.search || '' } }), m = r.summary;
   const canEdit = state.shop.status === 'pending' || state.shop.status === 'active';
   const opts = (list, cur, label = x => x) => list.map(v => '<option value="' + v + '"' + (cur === v ? ' selected' : '') + '>' + esc(label(v)) + '</option>').join('');
   const form = (p = {}) => '<div class="form-row"><label>Name<input type="text" name="name_en" required maxlength="120" value="' + esc(p.name_en || '') + '"></label>' +
@@ -145,14 +145,28 @@ VIEWS.products = async () => {
     '<label>Emoji<input type="text" name="emoji" maxlength="16" value="' + esc(p.emoji || '🛒') + '"></label></div>' +
     '<label><span>Image URL <span class="hint">optional, https:// only</span></span><input type="text" name="image_url" maxlength="500" value="' + esc(p.image_url || '') + '"></label>' +
     '<label class="inl"><input type="checkbox" name="active"' + (p.active !== false ? ' checked' : '') + '> On sale</label>';
-  const editing = r.products.find(p => p.id === state.edit);
-  return (canEdit ? '<section class="panel"><h2>' + (editing ? 'Edit ' + esc(editing.name_en) : 'Add a product') + '</h2>' +
-    '<form id="product-form" data-id="' + (editing ? editing.id : '') + '">' + form(editing) + '<p><button class="btn primary" type="submit">' + (editing ? 'Save product' : 'Add product') + '</button>' +
-    (editing ? ' <button class="btn" type="button" data-cancel-edit>Cancel</button>' : '') + '</p></form></section>' : '<p class="err">Products are locked while your shop is ' + esc(state.shop.status) + '.</p>') +
-    '<section class="panel scroll"><h2>Your products</h2>' + (r.products.length ? '<table class="tbl"><thead><tr><th>Product</th><th>Type</th><th class="num">Price</th><th class="num">Stock</th><th>Status</th><th></th></tr></thead><tbody>' +
-      r.products.map(p => '<tr><td>' + esc(p.emoji) + ' <strong>' + esc(p.name_en) + '</strong>' + (p.pack_size ? '<small>' + esc(p.pack_size) + '</small>' : '') + '</td><td>' + esc(KIND_LABEL[p.kind] || p.kind) + '<small>' + esc(p.category) + '</small></td>' +
-        '<td class="num">' + inr(p.price) + '<small>per ' + esc(p.unit) + '</small></td><td class="num">' + p.stock + '</td><td>' + (p.active ? badge('active') : '<span class="badge grey">Off</span>') + '</td>' +
-        '<td>' + (canEdit ? '<button class="btn small" data-edit="' + p.id + '">Edit</button>' : '') + '</td></tr>').join('') + '</tbody></table>' : '<p class="empty">No products yet. Add your first one above.</p>') + '</section>';
+  const editing = state.edit && state.edit !== 'new' ? r.products.find(p => p.id === state.edit) : null;
+  const chip = (v, label, n) => '<button class="btn small' + ((state.stockFilter || '') === v ? ' primary' : '') + '" data-stockfilter="' + v + '">' + label + ' · ' + n + '</button>';
+  const kpi = (l, v, sub) => '<div class="kpi"><div class="l">' + l + '</div><div class="v">' + v + '</div><div class="s">' + sub + '</div></div>';
+  const editor = canEdit && (state.edit === 'new' || editing) ? '<section class="panel"><h2>' + (editing ? 'Edit ' + esc(editing.name_en) : 'Add a product') + '</h2>' +
+    '<form id="product-form" data-id="' + (editing ? editing.id : '') + '">' + form(editing || {}) + '<p><button class="btn primary" type="submit">' + (editing ? 'Save product' : 'Add product') + '</button>' +
+    ' <button class="btn" type="button" data-cancel-edit>Cancel</button></p></form></section>' : '';
+  return '<div class="kpis">' + kpi('Products', m.total, m.live + ' on sale') + kpi('Low stock', m.low, '5 or fewer left') + kpi('Out of stock', m.out, 'Customers cannot buy these') +
+    kpi('Stock value', inr(m.stock_value), 'Price × stock, on sale') + '</div>' +
+    (canEdit ? '' : '<p class="err">Products are locked while your shop is ' + esc(state.shop.status) + '.</p>') + editor +
+    '<div class="toolbar">' + chip('', 'All', m.total) + chip('low', 'Low stock', m.low) + chip('out', 'Out of stock', m.out) + chip('off', 'Off sale', m.off) +
+    '<input id="inv-q" type="search" placeholder="Search products" value="' + esc(state.search || '') + '" aria-label="Search products"><button class="btn small" data-search>Search</button>' +
+    (canEdit && !state.edit ? '<button class="btn small primary" data-edit="new">+ Add product</button>' : '') + '</div>' +
+    '<p class="sub">Change price, stock or on-sale and press Save. To receive new stock, type the units in "Add / remove" (use a minus for damaged or sold offline) and press Apply.</p>' +
+    '<section class="panel scroll">' + (r.products.length ? '<table class="tbl"><thead><tr><th>Product</th><th>Price (₹)</th><th>Stock</th><th>Add / remove</th><th>On sale</th><th></th></tr></thead><tbody>' +
+      r.products.map(p => '<tr data-prow="' + p.id + '"><td>' + esc(p.emoji) + ' <strong>' + esc(p.name_en) + '</strong><small>' + esc(KIND_LABEL[p.kind] || p.kind) + ' · ' + esc(p.category) + (p.pack_size ? ' · ' + esc(p.pack_size) : '') + '</small></td>' +
+        '<td><input class="inl" type="number" min="0" step="0.5" value="' + esc(p.price) + '" data-f="price" aria-label="Price of ' + esc(p.name_en) + '"' + (canEdit ? '' : ' disabled') + '><small>per ' + esc(p.unit) + '</small></td>' +
+        '<td><input class="inl sm" type="number" min="0" step="1" value="' + p.stock + '" data-f="stock" aria-label="Stock of ' + esc(p.name_en) + '"' + (canEdit ? '' : ' disabled') + '>' +
+          (p.stock === 0 ? '<small class="err">Out of stock</small>' : p.stock <= 5 ? '<small class="warn">Low</small>' : '') + '</td>' +
+        '<td>' + (canEdit ? '<div class="row"><input class="inl sm" type="number" step="1" placeholder="+10" data-delta="' + p.id + '" aria-label="Units to add or remove"><button class="btn small" data-adjust="' + p.id + '">Apply</button></div>' : '—') + '</td>' +
+        '<td><label class="inl"><input type="checkbox" data-f="active"' + (p.active ? ' checked' : '') + (canEdit ? '' : ' disabled') + '> ' + (p.active ? 'On' : 'Off') + '</label></td>' +
+        '<td>' + (canEdit ? '<div class="row"><button class="btn small primary" data-quick="' + p.id + '">Save</button><button class="btn small" data-edit="' + p.id + '">Edit</button></div>' : '') + '</td></tr>').join('') + '</tbody></table>'
+      : '<p class="empty">' + (state.stockFilter || state.search ? 'No products match.' : 'No products yet. Press "+ Add product" to list your first one.') + '</p>') + '</section>';
 };
 
 /* ---------- events ---------- */
@@ -176,6 +190,19 @@ document.addEventListener('click', async e => {
   }
   const ed = t.closest('[data-edit]'); if (ed) { state.edit = ed.dataset.edit; await load(); return window.scrollTo({ top: 0, behavior: 'smooth' }); }
   if (t.closest('[data-cancel-edit]')) { state.edit = ''; return load(); }
+  const sf = t.closest('[data-stockfilter]'); if (sf) { state.stockFilter = sf.dataset.stockfilter; return load(); }
+  if (t.closest('[data-search]')) { state.search = $('inv-q').value.trim(); return load(); }
+  const qk = t.closest('[data-quick]');
+  if (qk) {
+    const row = document.querySelector('[data-prow="' + qk.dataset.quick + '"]'), f = n => row.querySelector('[data-f="' + n + '"]');
+    return act('product-quick', { id: qk.dataset.quick, price: Number(f('price').value), stock: Number(f('stock').value), active: f('active').checked }, 'Saved');
+  }
+  const adj = t.closest('[data-adjust]');
+  if (adj) {
+    const n = Number(document.querySelector('[data-delta="' + adj.dataset.adjust + '"]').value);
+    if (!Number.isInteger(n) || n === 0) return toast('Enter a whole number like 10, or -3 to remove.', true);
+    return act('stock-adjust', { id: adj.dataset.adjust, delta: n }, (n > 0 ? 'Added ' + n : 'Removed ' + -n) + ' to stock');
+  }
   const pay = t.closest('[data-pay]'); if (pay) return act('order-payment', { id: pay.dataset.pay, paymentStatus: pay.dataset.to }, 'Payment updated');
 });
 document.addEventListener('change', e => {
@@ -206,6 +233,9 @@ document.addEventListener('submit', async e => {
     catch (x) { toast(x.message, true); }
   }
 });
-window.addEventListener('keydown', e => { if (e.key === 'Escape') $('side').classList.remove('open'); });
+window.addEventListener('keydown', e => {
+  if (e.key === 'Escape') $('side').classList.remove('open');
+  if (e.key === 'Enter' && e.target.id === 'inv-q') { e.preventDefault(); state.search = e.target.value.trim(); load(); }
+});
 { const h = location.hash.slice(1); if (NAV.some(n => n[0] === h)) state.view = h; }
 boot();

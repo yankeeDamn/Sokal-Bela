@@ -7,3 +7,5 @@
 .prow input[type=number]{width:96px}.prow input[type=text]{min-width:160px}
 .inl{display:flex;gap:8px;align-items:center;margin:4px 0 2px}.inl input[type=checkbox],input[type=checkbox]{width:18px;height:18px;min-height:0;padding:0}
 .reg label,#product-form label{margin-bottom:10px}
+.warn{color:#b26a00;font-weight:700}.tbl input.inl{width:96px}.tbl input.inl.sm{width:76px}
+#inv-q{max-width:220px}

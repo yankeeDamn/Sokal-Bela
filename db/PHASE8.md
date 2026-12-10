@@ -15,6 +15,34 @@ Other local shops can now sell on Sokal Bela. Each shop lists its own products, 
 - **Pending:** the seller can add products, but the shop is not public.
 - **Suspended:** the shop is hidden and takes no new orders, but the seller can still finish open ones.
 
+## Your current workflow is unchanged
+
+Partner shops never mix into Sokal Bela's own operations. Tests cover each point below.
+
+- **Admin Overview:** orders, sales, open orders, the sales chart, status breakdown, recent orders and low stock count **Sokal Bela only**. Partner activity has its own tiles (partner shops, partner sales, platform fees).
+- **Admin Orders** opens on Sokal Bela's queue. Use the shop picker to see "All shops" or one partner shop. Partner orders are tagged "shop delivers".
+- **Deliveries** run sheet lists only Sokal Bela's dated orders.
+- **Products & prices** shows Sokal Bela's catalogue. Partner catalogues are under Partner shops.
+- **Owner console (`/neon-admin/`)** shows and edits only Sokal Bela orders and products. Its pending-alerts count is Sokal Bela-only.
+- **Storefront, Morning Pass, cakes, Gatepass and online payment** behave as before.
+
+## Super admin controls (Admin → Partner shops)
+
+- Approve, reject, suspend or reactivate a shop (with a reason the owner sees), and set its platform fee.
+- **📦 Products & stock:** the shop's full inventory, with inline price/stock/on-sale edits, add or remove stock, filters (low, out, off sale) and adding products to that shop.
+- **✏️ Edit details:** correct the shop's name, phone, address, delivery pincodes, minimum order, fees and note.
+- **🧺 Orders:** run the shop's orders (status, cancel with stock return), the same as your own.
+- Every change is recorded in Sign-in logs as an admin action.
+
+## Seller inventory (Seller console → Products)
+
+- Summary tiles: products, on sale, low stock, out of stock, stock value.
+- Filter by All, Low stock, Out of stock or Off sale, and search.
+- Edit price, stock and on-sale in the table and press Save.
+- **Add / remove** stock in units, for example +20 when goods arrive or -2 for damaged. This is atomic and never goes below zero.
+- Selling reduces stock automatically, and cancelling an order puts it back.
+- A seller can never change another shop's or Sokal Bela's products.
+
 ## Rules enforced on the server
 
 - **One shop per order.** A basket that mixes shops is refused (`MIXED_SHOPS`), because each shop delivers its own orders.
