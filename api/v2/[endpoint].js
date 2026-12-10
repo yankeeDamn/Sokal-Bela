@@ -14,7 +14,9 @@ const handlers=Object.freeze({
  payments:require('../../lib/v2-handlers/payments'),
  manage:require('../../lib/v2-handlers/manage'),
  admin:require('../../lib/v2-handlers/admin'),
- 'admin-auth':require('../../lib/v2-handlers/admin-auth')
+ 'admin-auth':require('../../lib/v2-handlers/admin-auth'),
+ shops:require('../../lib/v2-handlers/shops'),
+ seller:require('../../lib/v2-handlers/seller')
 });
 module.exports=async(req,res)=>{
  const endpoint=typeof req.query?.endpoint==='string'?req.query.endpoint:'';

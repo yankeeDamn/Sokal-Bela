@@ -6,7 +6,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const inr = n => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 const dt = v => v ? new Date(v).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : '—';
 const dOnly = v => v ? new Date(v + 'T00:00:00Z').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '—';
-const TONES = { new: 'amber', confirmed: 'blue', out_for_delivery: 'blue', delivered: 'green', cancelled: 'red', pending: 'amber', active: 'green', paused: 'grey', paid: 'green', unpaid: 'grey', failed: 'red', created: 'amber', expired: 'red', blocked: 'red', login_success: 'green', login_failed: 'red', login_blocked: 'red', signup: 'blue', logout: 'grey', password_changed: 'amber', admin_action: 'blue' };
+const TONES = { new: 'amber', confirmed: 'blue', out_for_delivery: 'blue', delivered: 'green', cancelled: 'red', pending: 'amber', active: 'green', paused: 'grey', paid: 'green', unpaid: 'grey', failed: 'red', created: 'amber', expired: 'red', blocked: 'red', suspended: 'red', rejected: 'red', login_success: 'green', login_failed: 'red', login_blocked: 'red', signup: 'blue', logout: 'grey', password_changed: 'amber', admin_action: 'blue' };
 const pretty = v => String(v).replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
 const badge = v => '<span class="badge ' + (TONES[v] || 'grey') + '">' + esc(pretty(v)) + '</span>';
 const FREQ = { daily: 'Daily', mon_sat: 'Mon–Sat', weekly: 'Weekly' };
@@ -49,7 +49,7 @@ async function act(action, body, ok = 'Saved') {
 }
 
 /* ---------- shell ---------- */
-const NAV = [['overview', '📊', 'Overview'], ['orders', '🧺', 'Orders'], ['deliveries', '🚚', 'Deliveries'], ['passes', '🌅', 'Morning Passes'], ['products', '🥛', 'Products & prices'], ['gatepass', '🎫', 'Gatepass'], ['customers', '👥', 'Customers'], ['payments', '💳', 'Payments'], ['logs', '🔐', 'Sign-in logs']];
+const NAV = [['overview', '📊', 'Overview'], ['orders', '🧺', 'Orders'], ['shops', '🏪', 'Partner shops'], ['deliveries', '🚚', 'Deliveries'], ['passes', '🌅', 'Morning Passes'], ['products', '🥛', 'Products & prices'], ['gatepass', '🎫', 'Gatepass'], ['customers', '👥', 'Customers'], ['payments', '💳', 'Payments'], ['logs', '🔐', 'Sign-in logs']];
 function drawNav() {
   $('nav').innerHTML = NAV.map(([id, icon, name]) => '<button data-view="' + id + '"' + (state.view === id ? ' aria-current="page"' : '') + '><span>' + icon + '</span>' + name +
     (state.counts[id] ? '<span class="count">' + state.counts[id] + '</span>' : '') + '</button>').join('');
@@ -70,7 +70,7 @@ async function render() {
   const view = $('view');
   try { view.innerHTML = await VIEWS[state.view](); } catch (e) { if (!/sign in/i.test(e.message)) view.innerHTML = '<div class="panel"><p class="err">' + esc(e.message) + '</p></div>'; return; }
   bindView();
-  api('overview').then(o => { state.counts = { orders: o.kpis.open_orders, passes: o.kpis.pending_passes, deliveries: o.kpis.due_today }; drawNav(); }).catch(() => {});
+  api('overview').then(o => { state.counts = { orders: o.kpis.open_orders, passes: o.kpis.pending_passes, deliveries: o.kpis.due_today, shops: o.kpis.pending_shops }; drawNav(); }).catch(() => {});
 }
 
 /* ---------- Overview ---------- */
@@ -108,6 +108,7 @@ VIEWS.overview = async () => {
     kpi('Deliveries today', k.due_today, 'Morning Pass runs') +
     kpi('Active passes', k.active_passes, k.pending_passes + ' awaiting approval') +
     kpi('Customers', k.customers, '+' + k.new_customers_7d + ' this week') +
+    kpi('Partner shops', k.active_shops ?? 0, (k.pending_shops ?? 0) + ' awaiting approval') +
     kpi('Failed sign-ins · 24h', k.failed_logins_24h, k.failed_logins_24h > 10 ? 'Unusually high' : 'Normal') + '</div>' +
     '<div class="grid2"><section class="panel"><div class="panel-head"><div><h2>Daily sales</h2><p class="sub">Last 14 days · ' + inr(week) + ' in the past 7 days</p></div>' +
     '<div class="seg" role="group" aria-label="View"><button data-chartview="chart" aria-pressed="true">Chart</button><button data-chartview="table" aria-pressed="false">Table</button></div></div>' +
@@ -122,17 +123,44 @@ VIEWS.overview = async () => {
     (o.recentAuth.map(r => '<li><div>' + esc(r.name || r.phone || 'Unknown') + '<small>' + dt(r.created_at) + '</small></div>' + badge(r.event) + '</li>').join('') || '<li class="empty">No activity yet.</li>') + '</ul></section></div>';
 };
 
+/* ---------- Partner shops ---------- */
+const SHOP_STATES = ['pending', 'active', 'suspended', 'rejected'];
+VIEWS.shops = async () => {
+  const f = filt('shops');
+  const r = await api('shops', { query: { status: f.status || '', q: f.q || '' } });
+  const chip = (v, label) => '<button class="btn small' + ((f.status || '') === v ? ' primary' : '') + '" data-shopfilter="' + v + '">' + label + '</button>';
+  const actions = s => {
+    if (s.is_house) return '<small>Your own shop</small>';
+    const b = (to, label, cls = '') => '<button class="btn small ' + cls + '" data-shop="' + s.id + '" data-to="' + to + '" data-name="' + esc(s.name) + '">' + label + '</button>';
+    return '<div class="row">' + (s.status !== 'active' ? b('active', s.status === 'pending' ? 'Approve' : 'Reactivate', 'primary') : '') +
+      (s.status === 'active' ? b('suspended', 'Suspend', 'danger') : '') + (s.status === 'pending' ? b('rejected', 'Reject', 'danger') : '') + '</div>';
+  };
+  return '<div class="toolbar">' + chip('', 'All') + SHOP_STATES.map(v => chip(v, pretty(v))).join('') +
+    '<input id="f-q" placeholder="Search shop name, web name, phone" value="' + esc(f.q || '') + '"><button class="btn" data-apply="shops">Search</button></div>' +
+    '<p class="sub">Partner shops list their own products and deliver their own orders. Approve a shop to publish it at /shops. The platform fee is a percentage of each delivered order\'s item subtotal.</p>' +
+    '<section class="panel scroll">' + (r.shops.length ? '<table class="tbl"><thead><tr><th>Shop</th><th>Delivery</th><th>30 days</th><th>Platform fee</th><th>Status</th></tr></thead><tbody>' +
+      r.shops.map(s => '<tr><td><strong>' + esc(s.name) + '</strong>' + (s.is_house ? '' : '<small><a href="/shops/?s=' + encodeURIComponent(s.slug) + '" target="_blank" rel="noopener">/shops/?s=' + esc(s.slug) + '</a></small>') +
+        (s.owner_name ? '<small>👤 ' + esc(s.owner_name) + ' · <a href="tel:' + esc(s.owner_phone) + '">' + esc(s.owner_phone) + '</a>' + (s.owner_email ? ' · ' + esc(s.owner_email) : '') + '</small>' : '') +
+        (s.address ? '<small>' + esc(s.address) + '</small>' : '') + '<small>Since ' + dt(s.created_at) + '</small></td>' +
+        '<td>' + (s.is_house ? '<small>Store settings</small>' : '<small>Pincodes: ' + esc((s.delivery_pincodes || []).join(', ')) + '</small><small>Min ' + inr(s.min_order) + ' · fee ' + inr(s.delivery_fee) + (Number(s.free_delivery_min) ? ' · free over ' + inr(s.free_delivery_min) : '') + '</small>' + (s.delivery_note ? '<small>' + esc(s.delivery_note) + '</small>' : '')) + '</td>' +
+        '<td>' + s.orders_30d + ' orders<small>' + inr(s.sales_30d) + ' sales</small><small>' + s.live_products + ' of ' + s.products + ' products live</small>' +
+        '<small><button class="linkbtn" data-shoporders="' + s.id + '">View orders →</button></small></td>' +
+        '<td>' + (s.is_house ? '—' : '<div class="row"><input type="number" min="0" max="50" step="0.5" style="width:80px" data-feeinput="' + s.id + '" value="' + Number(s.commission_pct) + '" aria-label="Platform fee percent">%<button class="btn small" data-fee="' + s.id + '">Save</button></div><small>' + inr(s.commission_30d) + ' earned (delivered)</small>') + '</td>' +
+        '<td>' + badge(s.status) + (s.status_note ? '<small>' + esc(s.status_note) + '</small>' : '') + actions(s) + '</td></tr>').join('') + '</tbody></table>'
+      : '<p class="empty">No shops match. Sellers register at /seller.</p>') + '</section>';
+};
+
 /* ---------- Orders ---------- */
 const ORDER_STATUSES = ['new', 'confirmed', 'out_for_delivery', 'delivered', 'cancelled'];
 const filt = (name, extra = {}) => ({ ...(state.page[name] || {}), ...extra });
 VIEWS.orders = async () => {
   const f = filt('orders'), off = f.offset || 0;
-  const r = await api('orders', { query: { status: f.status || '', payment: f.payment || '', q: f.q || '', date: f.date || '', gift: f.gift || '', offset: off } });
+  const r = await api('orders', { query: { status: f.status || '', payment: f.payment || '', q: f.q || '', date: f.date || '', gift: f.gift || '', shop: f.shop || '', offset: off } });
   const opt = (arr, cur) => arr.map(v => '<option value="' + v + '"' + (cur === v ? ' selected' : '') + '>' + pretty(v) + '</option>').join('');
   return '<div class="toolbar"><input id="f-q" placeholder="Search order, phone, name" value="' + esc(f.q || '') + '"><select id="f-status"><option value="">All statuses</option>' + opt(ORDER_STATUSES, f.status) + '</select>' +
-    '<select id="f-payment"><option value="">Any payment</option>' + opt(['unpaid', 'pending', 'paid', 'failed'], f.payment) + '</select><input id="f-date" type="date" aria-label="Delivery date" value="' + esc(f.date || '') + '"><select id="f-gift" aria-label="Gift filter"><option value="">All orders</option><option value="1"' + (f.gift ? ' selected' : '') + '>🎁 Surprise gifts</option></select><button class="btn" data-apply="orders">Filter</button><span class="sub">' + r.total + ' orders</span></div>' +
+    '<select id="f-payment"><option value="">Any payment</option>' + opt(['unpaid', 'pending', 'paid', 'failed'], f.payment) + '</select><input id="f-date" type="date" aria-label="Delivery date" value="' + esc(f.date || '') + '"><select id="f-gift" aria-label="Gift filter"><option value="">All orders</option><option value="1"' + (f.gift ? ' selected' : '') + '>🎁 Surprise gifts</option></select><button class="btn" data-apply="orders">Filter</button>' + (f.shop ? '<button class="btn small" data-clearshop>One partner shop only ✕</button>' : '') + '<span class="sub">' + r.total + ' orders</span></div>' +
     '<section class="panel scroll">' + (r.orders.length ? '<table class="tbl"><thead><tr><th>Order</th><th>Customer</th><th>Items</th><th class="num">Total</th><th>Payment</th><th>Status</th></tr></thead><tbody>' +
-      r.orders.map(o => '<tr><td><strong>' + esc(o.order_no) + '</strong><small>' + dt(o.created_at) + '</small><small>' + esc(o.delivery_slot) + '</small>' + scheduleHtml(o) + '</td>' +
+      r.orders.map(o => '<tr><td><strong>' + esc(o.order_no) + '</strong>' + (o.shop_id && o.shop_id !== '1' ? '<small>🏪 ' + esc(o.shop_name) + ' · shop delivers</small>' : '') + '<small>' + dt(o.created_at) + '</small><small>' + esc(o.delivery_slot) + '</small>' + scheduleHtml(o) + '</td>' +
         '<td>' + esc(o.customer_name) + '<small><a href="tel:' + esc(o.phone) + '">' + esc(o.phone) + '</a></small><small>' + esc(o.address) + ', ' + esc(o.pincode) + '</small>' + (o.notes ? '<small>📝 ' + esc(o.notes) + '</small>' : '') + '</td>' +
         '<td>' + o.items.map(i => esc(i.name) + ' × ' + i.qty).join('<br>') + '</td><td class="num"><strong>' + inr(o.total) + '</strong>' + (Number(o.delivery_fee) ? '<small>incl. ' + inr(o.delivery_fee) + ' delivery</small>' : '') + '</td>' +
         '<td>' + badge(o.payment_status) + '<small>' + (o.payment_method === 'online' ? 'Online · Cashfree' : 'Cash / UPI') + '</small>' +
@@ -257,8 +285,20 @@ document.addEventListener('click', async e => {
   const cv = t.closest('[data-chartview]');
   if (cv) { const tbl = cv.dataset.chartview === 'table'; $('chart').hidden = tbl; $('chart-table').hidden = !tbl; cv.parentElement.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === cv))); return; }
   const ap = t.closest('[data-apply]');
-  if (ap) { const v = ap.dataset.apply; state.page[v] = { q: $('f-q')?.value.trim(), status: $('f-status')?.value, payment: $('f-payment')?.value, event: $('f-event')?.value, date: $('f-date')?.value, gift: $('f-gift')?.value }; return render(); }
+  if (ap) { const v = ap.dataset.apply; state.page[v] = { q: $('f-q')?.value.trim(), status: $('f-status')?.value, payment: $('f-payment')?.value, event: $('f-event')?.value, date: $('f-date')?.value, gift: $('f-gift')?.value, shop: v === 'orders' ? state.page.orders?.shop : undefined }; return render(); }
+  if (t.closest('[data-clearshop]')) { state.page.orders = filt('orders', { shop: '', offset: 0 }); return render(); }
   const pg = t.closest('[data-page]'); if (pg) { state.page[pg.dataset.page] = filt(pg.dataset.page, { offset: Number(pg.dataset.off) }); return render(); }
+  const sf = t.closest('[data-shopfilter]'); if (sf) { state.page.shops = { status: sf.dataset.shopfilter }; return render(); }
+  const so = t.closest('[data-shoporders]'); if (so) { state.page.orders = { shop: so.dataset.shoporders }; state.view = 'orders'; location.hash = 'orders'; return render(); }
+  const sh = t.closest('[data-shop]');
+  if (sh) {
+    const to = sh.dataset.to;
+    if (to === 'active') { if (!confirm('Publish ' + sh.dataset.name + '? Customers will be able to order from it.')) return; return act('shop-status', { id: sh.dataset.shop, status: to }, 'Shop is live'); }
+    const note = prompt((to === 'suspended' ? 'Suspend ' : 'Reject ') + sh.dataset.name + '. Reason the shop owner will see:');
+    if (note && note.trim()) return act('shop-status', { id: sh.dataset.shop, status: to, note: note.trim() }, 'Shop updated');
+    return;
+  }
+  const fe = t.closest('[data-fee]'); if (fe) return act('shop-commission', { id: fe.dataset.fee, commissionPct: Number(document.querySelector('[data-feeinput="' + fe.dataset.fee + '"]').value) }, 'Platform fee saved');
   const pf = t.closest('[data-passfilter]'); if (pf) { state.page.passes = { status: pf.dataset.passfilter }; return render(); }
   const kd = t.closest('[data-kind]'); if (kd) { state.page.products = { kind: kd.dataset.kind }; return render(); }
   const op = t.closest('[data-act="order-payment"]'); if (op) return act('order-payment', { id: op.dataset.id, paymentStatus: op.dataset.pay }, 'Payment updated');

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#1e5a28">
+<title>Local shops · Sokal Bela</title>
+<meta name="description" content="Order from trusted local shops in Rampurhat on Sokal Bela. Each shop delivers to your door. Pay cash or UPI on delivery.">
+<link rel="canonical" href="https://sokal-bela.vercel.app/shops/">
+<link rel="stylesheet" href="/shops/shops.css"></head>
+<body>
+<header class="top"><a class="brand" href="/">🥬 Sokal Bela</a><nav><a href="/">Our store</a><a href="/shops/" aria-current="page">Local shops</a><a href="/seller/">Sell with us</a></nav>
+<button id="open-cart" class="cart-chip" type="button" hidden>🛒 <span id="badge">0</span></button></header>
+<main id="main">
+  <section id="directory">
+    <div class="hero"><p class="eyebrow">LOCAL SHOPS · স্থানীয় দোকান</p><h1>Order from shops near you</h1>
+      <p>Every shop here is checked by Sokal Bela. Each one delivers its own orders. Pay cash or UPI when it arrives.</p>
+      <form id="pin-form" class="pin"><input id="pin" inputmode="numeric" maxlength="6" placeholder="Your pincode" aria-label="Your pincode"><button class="btn primary" type="submit">Find shops</button><button class="btn" type="button" id="pin-clear" hidden>Show all</button></form></div>
+    <div id="shop-list" class="grid" aria-live="polite"><p class="muted">Loading shops…</p></div>
+    <div class="sell"><h2>Run a shop in Rampurhat?</h2><p>List your products on Sokal Bela and reach more customers. You set your prices and delivery.</p><a class="btn primary" href="/seller/">Open your shop</a></div>
+  </section>
+  <section id="shop" hidden>
+    <a href="/shops/" class="back" id="back">← All shops</a>
+    <div id="shop-head" class="shop-head"></div>
+    <div class="toolbar"><input id="q" type="search" placeholder="Search this shop" aria-label="Search products"></div>
+    <div id="products" class="grid products"></div>
+  </section>
+</main>
+<dialog id="cart" aria-labelledby="cart-title">
+  <form method="dialog" class="close-row"><h2 id="cart-title">Your basket</h2><button class="icon" aria-label="Close">✕</button></form>
+  <div id="cart-lines"></div>
+  <div id="cart-totals" class="totals"></div>
+  <form id="checkout" novalidate>
+    <h3>Delivery details</h3>
+    <label>Name<input name="customerName" required maxlength="120" autocomplete="name"></label>
+    <label>Mobile number<input name="phone" required inputmode="numeric" maxlength="10" autocomplete="tel-national"></label>
+    <label>Address<textarea name="address" required maxlength="500" rows="2" autocomplete="street-address"></textarea></label>
+    <div class="two"><label>Pincode<input name="pincode" required inputmode="numeric" maxlength="6" autocomplete="postal-code"></label>
+    <label>When<select name="deliverySlot"><option>Today, as soon as possible</option><option>Today evening</option><option>Tomorrow morning</option><option>Tomorrow evening</option></select></label></div>
+    <label>Notes <span class="muted">(optional)</span><input name="notes" maxlength="500"></label>
+    <input name="website" tabindex="-1" autocomplete="off" class="trap" aria-hidden="true">
+    <p class="muted small">Pay cash or UPI to the shop on delivery.</p>
+    <button class="btn primary wide" type="submit" id="place">Place order</button>
+    <p id="checkout-error" class="err" role="alert"></p>
+  </form>
+  <div id="placed" hidden></div>
+</dialog>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+<script src="/shops/shops.js" defer></script>
+</body></html>
