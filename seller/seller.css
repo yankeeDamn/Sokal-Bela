@@ -9,3 +9,6 @@
 .reg label,#product-form label{margin-bottom:10px}
 .warn{color:#b26a00;font-weight:700}.tbl input.inl{width:96px}.tbl input.inl.sm{width:76px}
 #inv-q{max-width:220px}
+.checklist ol{list-style:none;padding:0;margin:8px 0 0}.checklist li{padding:6px 0;border-bottom:1px solid #eef1ee}.checklist li.done{color:#6b7a6e}
+.share .row{flex-wrap:wrap}#share-url{flex:1;min-width:220px}
+a.btn{text-decoration:none;display:inline-flex;align-items:center}

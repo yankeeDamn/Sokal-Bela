@@ -133,7 +133,7 @@ VIEWS.shops = async () => {
   const chip = (v, label) => '<button class="btn small' + ((f.status || '') === v ? ' primary' : '') + '" data-shopfilter="' + v + '">' + label + '</button>';
   const actions = s => {
     if (s.is_house) return '<small>Your own shop</small>';
-    const b = (to, label, cls = '') => '<button class="btn small ' + cls + '" data-shop="' + s.id + '" data-to="' + to + '" data-name="' + esc(s.name) + '">' + label + '</button>';
+    const b = (to, label, cls = '') => '<button class="btn small ' + cls + '" data-shop="' + s.id + '" data-to="' + to + '" data-name="' + esc(s.name) + '" data-live="' + Number(s.live_products) + '" data-fee="' + Number(s.commission_pct) + '">' + label + '</button>';
     return '<div class="row">' + (s.status !== 'active' ? b('active', s.status === 'pending' ? 'Approve' : 'Reactivate', 'primary') : '') +
       (s.status === 'active' ? b('suspended', 'Suspend', 'danger') : '') + (s.status === 'pending' ? b('rejected', 'Reject', 'danger') : '') + '</div>';
   };
@@ -145,7 +145,7 @@ VIEWS.shops = async () => {
         (s.owner_name ? '<small>👤 ' + esc(s.owner_name) + ' · <a href="tel:' + esc(s.owner_phone) + '">' + esc(s.owner_phone) + '</a>' + (s.owner_email ? ' · ' + esc(s.owner_email) : '') + '</small>' : '') +
         (s.address ? '<small>' + esc(s.address) + '</small>' : '') + '<small>Since ' + dt(s.created_at) + '</small></td>' +
         '<td>' + (s.is_house ? '<small>Store settings</small>' : '<small>Pincodes: ' + esc((s.delivery_pincodes || []).join(', ')) + '</small><small>Min ' + inr(s.min_order) + ' · fee ' + inr(s.delivery_fee) + (Number(s.free_delivery_min) ? ' · free over ' + inr(s.free_delivery_min) : '') + '</small>' + (s.delivery_note ? '<small>' + esc(s.delivery_note) + '</small>' : '')) + '</td>' +
-        '<td>' + s.orders_30d + ' orders<small>' + inr(s.sales_30d) + ' sales</small><small>' + s.live_products + ' of ' + s.products + ' products live</small>' +
+        '<td>' + s.orders_30d + ' order' + (Number(s.orders_30d) === 1 ? '' : 's') + '<small>' + inr(s.sales_30d) + ' sales</small><small>' + s.live_products + ' of ' + s.products + ' products live</small>' +
         '<small><button class="linkbtn" data-shoporders="' + s.id + '">View orders →</button></small>' +
         (s.is_house ? '' : '<div class="row" style="margin-top:6px"><button class="btn small" data-shopstock="' + s.id + '">📦 Products & stock</button><button class="btn small" data-shopedit="' + s.id + '">✏️ Edit details</button></div>') + '</td>' +
         '<td>' + (s.is_house ? '—' : '<div class="row"><input type="number" min="0" max="50" step="0.5" style="width:80px" data-feeinput="' + s.id + '" value="' + Number(s.commission_pct) + '" aria-label="Platform fee percent">%<button class="btn small" data-fee="' + s.id + '">Save</button></div><small>' + inr(s.commission_30d) + ' earned (delivered)</small>') + '</td>' +
@@ -217,7 +217,7 @@ VIEWS.orders = async () => {
   const r = await api('orders', { query: { status: f.status || '', payment: f.payment || '', q: f.q || '', date: f.date || '', gift: f.gift || '', shop: f.shop || '', offset: off } });
   const opt = (arr, cur) => arr.map(v => '<option value="' + v + '"' + (cur === v ? ' selected' : '') + '>' + pretty(v) + '</option>').join('');
   return '<div class="toolbar"><input id="f-q" placeholder="Search order, phone, name" value="' + esc(f.q || '') + '"><select id="f-status"><option value="">All statuses</option>' + opt(ORDER_STATUSES, f.status) + '</select>' +
-    '<select id="f-payment"><option value="">Any payment</option>' + opt(['unpaid', 'pending', 'paid', 'failed'], f.payment) + '</select><input id="f-date" type="date" aria-label="Delivery date" value="' + esc(f.date || '') + '"><select id="f-gift" aria-label="Gift filter"><option value="">All orders</option><option value="1"' + (f.gift ? ' selected' : '') + '>🎁 Surprise gifts</option></select>' + shopPick + '<button class="btn" data-apply="orders">Filter</button>' + (f.shop && f.shop !== '' ? '<span class="badge amber">' + (f.shop === 'all' ? 'Includes partner shops' : 'Partner shop: they deliver') + '</span>' : '') + '<span class="sub">' + r.total + ' orders</span></div>' +
+    '<select id="f-payment"><option value="">Any payment</option>' + opt(['unpaid', 'pending', 'paid', 'failed'], f.payment) + '</select><input id="f-date" type="date" aria-label="Delivery date" value="' + esc(f.date || '') + '"><select id="f-gift" aria-label="Gift filter"><option value="">All orders</option><option value="1"' + (f.gift ? ' selected' : '') + '>🎁 Surprise gifts</option></select>' + shopPick + '<button class="btn" data-apply="orders">Filter</button>' + (f.shop && f.shop !== '' ? '<span class="badge amber">' + (f.shop === 'all' ? 'Includes partner shops' : 'Partner shop: they deliver') + '</span>' : '') + '<span class="sub">' + r.total + ' order' + (Number(r.total) === 1 ? '' : 's') + '</span></div>' +
     '<section class="panel scroll">' + (r.orders.length ? '<table class="tbl"><thead><tr><th>Order</th><th>Customer</th><th>Items</th><th class="num">Total</th><th>Payment</th><th>Status</th></tr></thead><tbody>' +
       r.orders.map(o => '<tr><td><strong>' + esc(o.order_no) + '</strong>' + (o.shop_id && o.shop_id !== '1' ? '<small>🏪 ' + esc(o.shop_name) + ' · shop delivers</small>' : '') + '<small>' + dt(o.created_at) + '</small><small>' + esc(o.delivery_slot) + '</small>' + scheduleHtml(o) + '</td>' +
         '<td>' + esc(o.customer_name) + '<small><a href="tel:' + esc(o.phone) + '">' + esc(o.phone) + '</a></small><small>' + esc(o.address) + ', ' + esc(o.pincode) + '</small>' + (o.notes ? '<small>📝 ' + esc(o.notes) + '</small>' : '') + '</td>' +
@@ -361,7 +361,12 @@ document.addEventListener('click', async e => {
   if (sh) {
     state.shopList = null;
     const to = sh.dataset.to;
-    if (to === 'active') { if (!confirm('Publish ' + sh.dataset.name + '? Customers will be able to order from it.')) return; return act('shop-status', { id: sh.dataset.shop, status: to }, 'Shop is live'); }
+    if (to === 'active') {
+      // Point out what the shop is still missing before it goes public.
+      const warn = [];
+      if (sh.dataset.live === '0') warn.push('• It has no products on sale yet, so it will not appear in the shop list until it adds some.');
+      if (sh.dataset.fee === '0') warn.push('• Its platform fee is 0%, so Sokal Bela earns nothing from its orders. Set the fee first if you want one.');
+      if (!confirm('Publish ' + sh.dataset.name + '? Customers will be able to order from it.' + (warn.length ? '\n\n' + warn.join('\n') : ''))) return; return act('shop-status', { id: sh.dataset.shop, status: to }, 'Shop is live'); }
     const note = prompt((to === 'suspended' ? 'Suspend ' : 'Reject ') + sh.dataset.name + '. Reason the shop owner will see:');
     if (note && note.trim()) return act('shop-status', { id: sh.dataset.shop, status: to, note: note.trim() }, 'Shop updated');
     return;

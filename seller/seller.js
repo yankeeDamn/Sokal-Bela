@@ -9,6 +9,10 @@ const pretty = v => String(v).replace(/_/g, ' ').replace(/^./, c => c.toUpperCas
 const TONES = { new: 'amber', confirmed: 'blue', out_for_delivery: 'blue', delivered: 'green', cancelled: 'red', paid: 'green', unpaid: 'grey', pending: 'amber', active: 'green', suspended: 'red', rejected: 'red' };
 const badge = v => '<span class="badge ' + (TONES[v] || 'grey') + '">' + esc(pretty(v)) + '</span>';
 const ORDER_STATUSES = ['new', 'confirmed', 'out_for_delivery', 'delivered', 'cancelled'];
+// One tap moves an order to its next step. Orders only move forward.
+const NEXT = { new: ['confirmed', '✓ Confirm order'], confirmed: ['out_for_delivery', '🚚 Out for delivery'], out_for_delivery: ['delivered', '✅ Delivered'] };
+const plural = (n, one, many = one + 's') => n + ' ' + (Number(n) === 1 ? one : many);
+const shopUrl = s => location.origin + '/shops/?s=' + encodeURIComponent(s.slug);
 const KIND_LABEL = { vegetable: '🥬 Vegetables', dairy: '🥛 Dairy', eggs: '🥚 Eggs', chicken: '🍗 Chicken', mutton: '🍖 Mutton', grocery: '🛒 Grocery', other: '📦 Other' };
 const state = { view: 'overview', shop: null, user: null, signup: false, edit: '', orderStatus: '', stockFilter: '', search: '' };
 
@@ -66,7 +70,7 @@ async function load() {
   const view = $('view');
   try { view.innerHTML = state.shop ? await VIEWS[state.view]() : registerForm(); }
   catch (e) { view.innerHTML = '<div class="panel"><p class="err">' + esc(e.message) + '</p></div>'; }
-  if (state.shop) api('overview').then(o => { state.counts = { orders: o.kpis.new_orders }; drawNav(); }).catch(() => {});
+  if (state.shop) api('overview').then(o => { state.counts = { orders: o.kpis.new_orders }; lastNew = Number(o.kpis.new_orders); drawNav(); }).catch(() => {});
 }
 async function boot() {
   try { await load(); } catch (e) { if (!/sign in/i.test(e.message)) $('login-error').textContent = e.message; showLogin(); }
@@ -104,7 +108,19 @@ VIEWS.settings = async () => {
 VIEWS.overview = async () => {
   const o = await api('overview'), k = o.kpis;
   const kpi = (l, v, s) => '<div class="kpi"><div class="l">' + l + '</div><div class="v">' + v + '</div><div class="s">' + s + '</div></div>';
-  return '<div class="kpis">' + kpi('New orders', k.new_orders, k.open_orders + ' open in total') + kpi('Orders today', k.orders_today, 'Since midnight') +
+  const s = state.shop, live = Number(k.live_products);
+  const steps = [
+    ['Shop details sent', true],
+    ['Add at least 3 products with price and stock', live >= 3, '<button class="linkbtn dark" data-view="products">Add products →</button>'],
+    ['Approved by Sokal Bela', s.status === 'active', s.status === 'pending' ? '<span class="hint">Usually within a day</span>' : ''],
+    ['Share your shop link with customers', s.status === 'active' && Number(k.orders_today) + Number(k.open_orders) > 0 || !!localStorageGet('shared-' + s.slug)]
+  ];
+  const checklist = steps.every(x => x[1]) ? '' : '<section class="panel checklist"><h2>Getting started</h2><ol>' +
+    steps.map(([t, done, extra]) => '<li class="' + (done ? 'done' : '') + '">' + (done ? '✅ ' : '⬜ ') + esc(t) + (done || !extra ? '' : ' ' + extra) + '</li>').join('') + '</ol></section>';
+  const share = s.status === 'active' ? '<section class="panel share"><h2>Your shop link</h2><p class="sub">Send this to your customers. They can order and you deliver.</p>' +
+    '<div class="row"><input id="share-url" readonly value="' + esc(shopUrl(s)) + '" aria-label="Your shop link"><button class="btn small" data-copy-link>Copy</button>' +
+    '<a class="btn small primary" data-shared target="_blank" rel="noopener noreferrer" href="https://wa.me/?text=' + encodeURIComponent('Order from ' + s.name + ' on Sokal Bela: ' + shopUrl(s)) + '">Share on WhatsApp</a></div></section>' : '';
+  return checklist + share + '<div class="kpis">' + kpi('New orders', k.new_orders, plural(k.open_orders, 'open order') + ' in total') + kpi('Orders today', k.orders_today, 'Since midnight') +
     kpi('Sales · 30 days', inr(k.sales_30d), 'Excluding cancelled') + kpi('Platform fees · 30 days', inr(k.fees_30d), state.shop.commissionPct + '% on delivered orders') +
     kpi('Products on sale', k.live_products, '<button class="linkbtn dark" data-view="products">Manage →</button>') + '</div>' +
     '<div class="grid3"><section class="panel"><h2>Latest orders</h2><p class="sub"><button class="linkbtn dark" data-view="orders">All orders →</button></p><ul class="list">' +
@@ -118,14 +134,15 @@ VIEWS.orders = async () => {
   const r = await api('orders', { query: { status: state.orderStatus } });
   const opt = cur => ORDER_STATUSES.map(v => '<option value="' + v + '"' + (cur === v ? ' selected' : '') + '>' + pretty(v) + '</option>').join('');
   const locked = state.shop.status !== 'active' && state.shop.status !== 'suspended';
-  return '<div class="toolbar"><select id="f-status" aria-label="Status"><option value="">All statuses</option>' + opt(state.orderStatus) + '</select><span class="sub">' + r.total + ' orders</span></div>' +
+  return '<div class="toolbar"><select id="f-status" aria-label="Status"><option value="">All statuses</option>' + opt(state.orderStatus) + '</select><span class="sub">' + plural(r.total, 'order') + '</span></div>' +
     '<section class="panel scroll">' + (r.orders.length ? '<table class="tbl"><thead><tr><th>Order</th><th>Deliver to</th><th>Items</th><th class="num">Total</th><th>Payment</th><th>Status</th></tr></thead><tbody>' +
       r.orders.map(o => '<tr><td><strong>' + esc(o.order_no) + '</strong><small>' + dt(o.created_at) + '</small><small>🕒 ' + esc(o.delivery_slot) + '</small></td>' +
         '<td>' + esc(o.customer_name) + '<small><a href="tel:' + esc(o.phone) + '">' + esc(o.phone) + '</a> · <a href="https://wa.me/' + '91' + esc(o.phone) + '" target="_blank" rel="noopener noreferrer">WhatsApp</a></small><small>' + esc(o.address) + ', ' + esc(o.pincode) + '</small>' + (o.notes ? '<small>📝 ' + esc(o.notes) + '</small>' : '') + '</td>' +
         '<td>' + o.items.map(i => esc(i.name) + ' × ' + i.qty).join('<br>') + '</td>' +
         '<td class="num"><strong>' + inr(o.total) + '</strong>' + (Number(o.delivery_fee) ? '<small>incl. ' + inr(o.delivery_fee) + ' delivery</small>' : '') + (Number(o.commission_amount) ? '<small>Platform fee ' + inr(o.commission_amount) + '</small>' : '') + '</td>' +
         '<td>' + badge(o.payment_status) + (o.payment_method === 'cod' && o.status !== 'cancelled' && !locked ? '<div class="row" style="margin-top:6px"><button class="btn small" data-pay="' + o.id + '" data-to="' + (o.payment_status === 'paid' ? 'unpaid' : 'paid') + '">' + (o.payment_status === 'paid' ? 'Mark unpaid' : 'Mark paid') + '</button></div>' : '') + '</td>' +
-        '<td>' + (o.status === 'cancelled' || locked ? badge(o.status) : '<select data-order-status="' + o.id + '" aria-label="Order status">' + opt(o.status) + '</select>') + '</td></tr>').join('') + '</tbody></table>'
+        '<td>' + badge(o.status) + (locked || !NEXT[o.status] ? '' : '<div class="row" style="margin-top:6px"><button class="btn small primary" data-next="' + o.id + '" data-to="' + NEXT[o.status][0] + '">' + NEXT[o.status][1] + '</button>' +
+          '<button class="btn small" data-cancel-order="' + o.id + '">Cancel</button></div>') + '</td></tr>').join('') + '</tbody></table>'
       : '<p class="empty">No orders' + (state.orderStatus ? ' with this status' : ' yet') + '.</p>') + '</section>';
 };
 
@@ -169,6 +186,24 @@ VIEWS.products = async () => {
       : '<p class="empty">' + (state.stockFilter || state.search ? 'No products match.' : 'No products yet. Press "+ Add product" to list your first one.') + '</p>') + '</section>';
 };
 
+function localStorageGet(k) { try { return localStorage.getItem('sokal-bela-seller-' + k); } catch { return null; } }
+function localStorageSet(k, v) { try { localStorage.setItem('sokal-bela-seller-' + k, v); } catch { /* private mode */ } }
+
+// Check for new orders every minute while the console is open.
+let lastNew = null;
+setInterval(async () => {
+  if (document.hidden || !state.shop || $('app').hidden) return;
+  try {
+    const o = await api('overview'), n = Number(o.kpis.new_orders);
+    if (lastNew !== null && n > lastNew) {
+      toast('🔔 ' + plural(n - lastNew, 'new order') + ' received');
+      if (state.view === 'orders' || state.view === 'overview') load();
+    }
+    lastNew = n; state.counts = { orders: n }; drawNav();
+    document.title = (n ? '(' + n + ') ' : '') + 'Seller console · Sokal Bela';
+  } catch { /* try again next minute */ }
+}, 60000);
+
 /* ---------- events ---------- */
 const shopBody = f => Object.fromEntries(new FormData(f));
 function productBody(f) {
@@ -203,11 +238,18 @@ document.addEventListener('click', async e => {
     if (!Number.isInteger(n) || n === 0) return toast('Enter a whole number like 10, or -3 to remove.', true);
     return act('stock-adjust', { id: adj.dataset.adjust, delta: n }, (n > 0 ? 'Added ' + n : 'Removed ' + -n) + ' to stock');
   }
+  const nx = t.closest('[data-next]'); if (nx) { nx.disabled = true; return act('order-status', { id: nx.dataset.next, status: nx.dataset.to }, 'Order updated'); }
+  const co = t.closest('[data-cancel-order]');
+  if (co) { if (!confirm('Cancel this order? Its stock will be returned. Please tell the customer.')) return; return act('order-status', { id: co.dataset.cancelOrder, status: 'cancelled' }, 'Order cancelled'); }
+  if (t.closest('[data-copy-link]')) {
+    const v = $('share-url').value; localStorageSet('shared-' + state.shop.slug, '1');
+    try { await navigator.clipboard.writeText(v); toast('Link copied'); } catch { $('share-url').select(); toast('Press Ctrl+C (or long-press) to copy'); }
+    return;
+  }
+  if (t.closest('[data-shared]')) localStorageSet('shared-' + state.shop.slug, '1');
   const pay = t.closest('[data-pay]'); if (pay) return act('order-payment', { id: pay.dataset.pay, paymentStatus: pay.dataset.to }, 'Payment updated');
 });
 document.addEventListener('change', e => {
-  const os = e.target.closest('[data-order-status]');
-  if (os) { if (os.value === 'cancelled' && !confirm('Cancel this order? Its stock will be returned.')) return load(); return act('order-status', { id: os.dataset.orderStatus, status: os.value }, 'Order updated'); }
   if (e.target.id === 'f-status') { state.orderStatus = e.target.value; return load(); }
 });
 document.addEventListener('submit', async e => {

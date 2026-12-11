@@ -240,7 +240,7 @@ function ordersHtml(list) {
   if (!list.length) return '<p>No orders yet. <button class="text-button" data-go="vegetables">Start shopping</button></p>';
   return '<div class="cards">' + list.map(o => {
     const canPay = acct.online && o.payment_method === 'online' && ['pending', 'failed'].includes(o.payment_status) && o.status !== 'cancelled';
-    return '<article class="card"><div class="card-head"><div><strong>' + esc(o.order_no) + '</strong><small>' + fmtTime(o.created_at) + ' · ' + (o.delivery_date ? '📅 ' : '') + esc(o.delivery_slot) + '</small>' + (o.is_surprise_gift ? '<small>🎁 Surprise gift for ' + esc(o.recipient_name) + '</small>' : '') + '</div><div>' + stat(o.status) + ' ' + stat(o.payment_status === 'paid' ? 'paid' : o.payment_method === 'cod' ? 'unpaid' : o.payment_status) + '</div></div>' +
+    return '<article class="card"><div class="card-head"><div><strong>' + esc(o.order_no) + '</strong><small>' + fmtTime(o.created_at) + ' · ' + (o.delivery_date ? '📅 ' : '') + esc(o.delivery_slot) + '</small>' + (o.is_surprise_gift ? '<small>🎁 Surprise gift for ' + esc(o.recipient_name) + '</small>' : '') + (o.shop ? '<small>🏪 ' + esc(o.shop.name) + ' delivers this · <a href="tel:' + esc(o.shop.phone) + '">' + esc(o.shop.phone) + '</a></small>' : '') + '</div><div>' + stat(o.status) + ' ' + stat(o.payment_status === 'paid' ? 'paid' : o.payment_method === 'cod' ? 'unpaid' : o.payment_status) + '</div></div>' +
       '<ul class="lines">' + o.items.map(i => '<li>' + esc(i.name) + ' × ' + i.qty + '<span>' + money(i.line_total) + '</span></li>').join('') + '</ul>' +
       '<div class="card-foot"><strong>Total ' + money(o.total) + '</strong><span>' + (o.payment_method === 'online' ? 'Online payment' : 'Pay on delivery') + '</span>' +
       (canPay ? '<button type="button" class="button primary" data-pay-order="' + esc(o.order_no) + '">Pay now</button>' : '') + '</div></article>';
@@ -438,6 +438,8 @@ async function initAccount() {
   await Promise.all([loadMe(), loadPassCatalog(), api('/payments?action=config').then(c => { acct.online = c.online; acct.mode = c.mode; }).catch(() => { acct.online = false; })]);
   renderDraftSummary(); renderCart();
   await openResetLink();
+  // /#orders opens My Account (used by the partner shop "My orders" button).
+  if (location.hash === '#orders') { history.replaceState(null, '', location.pathname + location.search); go('account'); renderAccount(); }
   window.addEventListener('hashchange', openResetLink);
   await refreshGatepass();
   await handlePaymentReturn();

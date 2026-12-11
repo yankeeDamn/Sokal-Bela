@@ -61,6 +61,23 @@ async function showShop(slug) {
     $('products').innerHTML = '';
   }
 }
+async function refreshShop() {
+  const [s, p] = await Promise.all([api('shops?slug=' + encodeURIComponent(state.shop.slug)), api('products?shop=' + encodeURIComponent(state.shop.slug))]);
+  state.shop = s.shop; state.products = p.products;
+  const known = new Map(state.products.map(x => [x.id, x]));
+  state.cart = state.cart.filter(x => known.get(String(x.id))?.stock > 0).map(x => ({ ...x, qty: Math.min(x.qty, known.get(String(x.id)).stock) }));
+  saveCart(); drawProducts();
+}
+// Fill name, phone and address from the signed-in account so returning customers just tap Place order.
+let prefilled = false;
+async function prefill() {
+  if (prefilled) return; prefilled = true;
+  try {
+    const u = (await api('auth?action=me')).user; if (!u) return;
+    const f = $('checkout'), put = (k, v) => { if (v && f.elements[k] && !f.elements[k].value) f.elements[k].value = v; };
+    put('customerName', u.name); put('phone', u.phone); put('address', u.default_address); put('pincode', u.default_pincode);
+  } catch { /* guests type their details */ }
+}
 function drawProducts() {
   const q = $('q').value.trim().toLowerCase();
   const list = state.products.filter(p => !q || (p.name_en + ' ' + p.name_bn + ' ' + p.category).toLowerCase().includes(q));
@@ -96,9 +113,9 @@ document.addEventListener('click', e => {
     if (!p || !Number.isInteger(n) || n < 1) return toast('Choose a quantity from 1 to 50.', true);
     const line = state.cart.find(x => x.id === id), qty = Math.min(50, p.stock, (line?.qty || 0) + n);
     if (line) line.qty = qty; else state.cart.push({ id, qty });
-    saveCart(); return toast('Added to basket');
+    saveCart(); return toast('Added ' + p.name_en + ' · tap 🧺 Basket to order');
   }
-  if (e.target.closest('#open-cart')) { drawCart(); $('cart').showModal(); }
+  if (e.target.closest('#open-cart')) { drawCart(); prefill(); $('cart').showModal(); }
 });
 document.addEventListener('change', e => {
   const l = e.target.closest('[data-line]');
@@ -113,9 +130,15 @@ $('checkout').addEventListener('submit', async e => {
   err.textContent = ''; $('place').disabled = true;
   try {
     const res = await fetch('/api/v2/orders', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...v, paymentMethod: 'cod', items: state.cart.map(x => ({ productId: x.id, qty: x.qty })) }) });
+      body: JSON.stringify({ ...v, paymentMethod: 'cod', expectedTotal: totals().total, items: state.cart.map(x => ({ productId: x.id, qty: x.qty })) }) });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
+      if (data.code === 'PRICE_CHANGED' || data.code === 'STOCK_CHANGED' || data.code === 'PRODUCT_UNAVAILABLE') {
+        // Reload the shop's latest prices and stock, keep what the shopper typed, and show the new total.
+        await refreshShop();
+        drawCart(); Object.entries(v).forEach(([k, val]) => { if (f.elements[k]) f.elements[k].value = val; });
+        throw Error((data.error || 'Prices changed.') + ' The basket now shows the latest prices.');
+      }
       if (data.code === 'GATEPASS_REQUIRED') throw Error(data.error + ' Activate it from your account on the main store.');
       throw Error(data.error || 'Could not place the order.');
     }
@@ -124,7 +147,7 @@ $('checkout').addEventListener('submit', async e => {
     $('placed').hidden = false;
     $('placed').innerHTML = '<div class="ok"><h3>✅ Order placed</h3><p>Order number <strong>' + esc(data.orderNo) + '</strong> · total ' + money(data.total) + '.</p>' +
       '<p>' + esc(state.shop.name) + ' will call or WhatsApp you to confirm and will deliver it. Pay cash or UPI on delivery.</p>' +
-      '<p><a class="btn" href="https://wa.me/' + '91' + esc(state.shop.phone) + '?text=' + encodeURIComponent('Hello, I placed order ' + data.orderNo + ' on Sokal Bela.') + '" target="_blank" rel="noopener noreferrer">Message the shop on WhatsApp</a></p></div>';
+      '<p><a class="btn" href="https://wa.me/' + '91' + esc(state.shop.phone) + '?text=' + encodeURIComponent('Hello, I placed order ' + data.orderNo + ' on Sokal Bela.') + '" target="_blank" rel="noopener noreferrer">Message the shop on WhatsApp</a> <a class="btn" href="/#orders">My orders</a></p></div>';
   } catch (x) { err.textContent = x.message; $('place').disabled = false; }
 });
 
