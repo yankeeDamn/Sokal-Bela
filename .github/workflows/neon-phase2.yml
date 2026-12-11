@@ -42,6 +42,7 @@ jobs:
           for f in api/v2/*.js; do node --check "$f"; done
           node --check phase2-preview/app.js
           node --check lib/order-alerts.js
+          node --check lib/whatsapp.js
           node --check lib/neon-admin-auth.js
           node --check lib/neon-admin-guard.js
           node --check lib/v2-handlers/admin.js

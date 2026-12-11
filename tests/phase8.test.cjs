@@ -14,6 +14,7 @@ const orders = require('../lib/v2-handlers/orders');
 const subs = require('../lib/v2-handlers/subscriptions');
 const manage = require('../lib/v2-handlers/manage');
 const bill = require('../lib/billing');
+const payments = require('../lib/v2-handlers/payments');
 
 const conn = new Pool({ connectionString: process.env.DATABASE_URL, ssl: false });
 let ipn = 1;
@@ -43,6 +44,17 @@ const shopBody = extra => ({
 });
 const productBody = extra => ({ kind: 'grocery', name_en: uniq('Mustard oil'), unit: 'litre', pack_size: '1 L', price: 180, stock: 10, active: true, ...extra });
 const buyer = { customerName: 'Buyer', phone: '9876500011', address: 'College road', pincode: '731224', deliverySlot: 'Evening', website: '' };
+
+// The total the shopper saw, as the storefront sends it (partner shops require it).
+async function quote(body) {
+  const ids = body.items.map(i => String(i.productId));
+  const rows = (await conn.query('SELECT p.id::text,p.price,s.is_house,s.delivery_fee,s.free_delivery_min FROM products p JOIN shops s ON s.id=p.shop_id WHERE p.id=ANY($1::bigint[])', [ids])).rows;
+  if (!rows.length || rows.some(r => r.is_house)) return undefined;
+  const sub = body.items.reduce((t, i) => t + Number(rows.find(r => r.id === String(i.productId)).price) * i.qty, 0);
+  const free = Number(rows[0].free_delivery_min);
+  return sub + (free > 0 && sub >= free ? 0 : Number(rows[0].delivery_fee));
+}
+const order = async body => call(orders, 'POST', { body: { expectedTotal: await quote(body), ...body } });
 
 let boss;
 async function approvedShop(extra) {
@@ -119,14 +131,14 @@ test('checkout uses the shop delivery rules, records the platform fee, and refus
   assert.equal((await M(boss, 'shop-commission', { id: s.id, commissionPct: 10 })).status, 200);
   const oil = (await S(s.owner, 'product-create', productBody({ price: 150, stock: 5 }))).payload.id;
 
-  const small = await call(orders, 'POST', { body: { ...buyer, items: [{ productId: oil, qty: 1 }] } });
+  const small = await order({ ...buyer, items: [{ productId: oil, qty: 1 }] });
   assert.equal(small.status, 422); assert.equal(small.payload.code, 'MIN_ORDER', 'shop minimum is 200');
-  const far = await call(orders, 'POST', { body: { ...buyer, pincode: '700001', items: [{ productId: oil, qty: 2 }] } });
+  const far = await order({ ...buyer, pincode: '700001', items: [{ productId: oil, qty: 2 }] });
   assert.equal(far.payload.code, 'OUTSIDE_DELIVERY_AREA');
-  const online = await call(orders, 'POST', { body: { ...buyer, paymentMethod: 'online', items: [{ productId: oil, qty: 2 }] } });
+  const online = await order({ ...buyer, paymentMethod: 'online', items: [{ productId: oil, qty: 2 }] });
   assert.equal(online.status, 409);
 
-  const ok = await call(orders, 'POST', { body: { ...buyer, items: [{ productId: oil, qty: 2 }] } });
+  const ok = await order({ ...buyer, items: [{ productId: oil, qty: 2 }] });
   assert.equal(ok.status, 201, JSON.stringify(ok.payload));
   assert.equal(ok.payload.deliveryFee, '30.00'); assert.equal(ok.payload.total, '330.00');
   assert.equal(ok.payload.shop.slug, s.slug);
@@ -134,9 +146,9 @@ test('checkout uses the shop delivery rules, records the platform fee, and refus
   assert.deepEqual(row, { shop_id: s.id, commission_amount: '30.00' }, '10% of the 300 subtotal');
 
   const houseItem = (await conn.query("INSERT INTO products(name_en,name_bn,kind,category,unit,price,stock,active) VALUES($1,'x','vegetable','T','kg',400,10,true) RETURNING id::text", [uniq('House item')])).rows[0].id;
-  const mixed = await call(orders, 'POST', { body: { ...buyer, items: [{ productId: oil, qty: 1 }, { productId: houseItem, qty: 1 }] } });
+  const mixed = await order({ ...buyer, items: [{ productId: oil, qty: 1 }, { productId: houseItem, qty: 1 }] });
   assert.equal(mixed.status, 409); assert.equal(mixed.payload.code, 'MIXED_SHOPS');
-  const house = await call(orders, 'POST', { body: { ...buyer, items: [{ productId: houseItem, qty: 1 }] } });
+  const house = await order({ ...buyer, items: [{ productId: houseItem, qty: 1 }] });
   assert.equal(house.status, 201, 'Sokal Bela checkout still works');
   assert.equal(house.payload.shop, undefined);
   assert.equal((await conn.query('SELECT shop_id::text,commission_amount::text FROM orders WHERE order_no=$1', [house.payload.orderNo])).rows[0].shop_id, '1');
@@ -145,7 +157,7 @@ test('checkout uses the shop delivery rules, records the platform fee, and refus
 test('a shop with no free-delivery amount always charges its delivery fee', async () => {
   const s = await approvedShop({ freeDeliveryMin: 0, minOrder: 0, deliveryFee: 25 });
   const p = (await S(s.owner, 'product-create', productBody({ price: 5000, stock: 3 }))).payload.id;
-  const r = await call(orders, 'POST', { body: { ...buyer, items: [{ productId: p, qty: 1 }] } });
+  const r = await order({ ...buyer, items: [{ productId: p, qty: 1 }] });
   assert.equal(r.status, 201, JSON.stringify(r.payload));
   assert.equal(r.payload.deliveryFee, '25.00');
 });
@@ -153,20 +165,20 @@ test('a shop with no free-delivery amount always charges its delivery fee', asyn
 test('sellers only see and change their own orders and products', async () => {
   const a = await approvedShop(), b = await approvedShop();
   const pa = (await S(a.owner, 'product-create', productBody({ price: 250, stock: 4 }))).payload.id;
-  const placed = await call(orders, 'POST', { body: { ...buyer, items: [{ productId: pa, qty: 1 }] } });
+  const placed = await order({ ...buyer, items: [{ productId: pa, qty: 1 }] });
   assert.equal(placed.status, 201);
   const mine = await S(a.owner, 'orders');
-  const order = mine.payload.orders.find(o => o.order_no === placed.payload.orderNo);
-  assert.ok(order);
+  const mineOrder = mine.payload.orders.find(o => o.order_no === placed.payload.orderNo);
+  assert.ok(mineOrder);
   assert.equal((await S(b.owner, 'orders')).payload.orders.some(o => o.order_no === placed.payload.orderNo), false);
-  assert.equal((await S(b.owner, 'order-status', { id: order.id, status: 'cancelled' })).status, 404);
+  assert.equal((await S(b.owner, 'order-status', { id: mineOrder.id, status: 'cancelled' })).status, 404);
   assert.equal((await S(b.owner, 'product-save', productBody({ id: pa }))).status, 404);
   assert.equal((await S(b.owner, 'products')).payload.products.some(p => p.id === pa), false);
 
   assert.equal((await conn.query('SELECT stock FROM products WHERE id=$1', [pa])).rows[0].stock, 3);
-  assert.equal((await S(a.owner, 'order-status', { id: order.id, status: 'cancelled' })).status, 200);
+  assert.equal((await S(a.owner, 'order-status', { id: mineOrder.id, status: 'cancelled' })).status, 200);
   assert.equal((await conn.query('SELECT stock FROM products WHERE id=$1', [pa])).rows[0].stock, 4, 'stock returned once');
-  assert.equal((await S(a.owner, 'order-status', { id: order.id, status: 'confirmed' })).status, 409);
+  assert.equal((await S(a.owner, 'order-status', { id: mineOrder.id, status: 'confirmed' })).status, 409);
   const ov = await S(a.owner, 'overview');
   assert.equal(ov.status, 200); assert.ok(ov.payload.kpis.live_products >= 1);
   // A seller cannot list cakes or newspapers, which follow Sokal Bela-only flows.
@@ -179,13 +191,13 @@ test('sellers only see and change their own orders and products', async () => {
 test('suspension hides the shop and stops new orders; the seller can still finish open ones', async () => {
   const s = await approvedShop();
   const p = (await S(s.owner, 'product-create', productBody({ price: 300 }))).payload.id;
-  const open = await call(orders, 'POST', { body: { ...buyer, items: [{ productId: p, qty: 1 }] } });
+  const open = await order({ ...buyer, items: [{ productId: p, qty: 1 }] });
   const oid = (await S(s.owner, 'orders')).payload.orders[0].id;
   assert.equal(open.status, 201);
   assert.equal((await M(boss, 'shop-status', { id: s.id, status: 'suspended' })).status, 400, 'a reason is required');
   assert.equal((await M(boss, 'shop-status', { id: s.id, status: 'suspended', note: 'Customer complaints' })).status, 200);
   assert.equal((await call(products, 'GET', { query: { shop: s.slug } })).status, 404);
-  const blocked = await call(orders, 'POST', { body: { ...buyer, items: [{ productId: p, qty: 1 }] } });
+  const blocked = await order({ ...buyer, items: [{ productId: p, qty: 1 }] });
   assert.equal(blocked.payload.code, 'SHOP_UNAVAILABLE');
   assert.equal((await S(s.owner, 'product-create', productBody())).status, 409);
   assert.equal((await S(s.owner, 'order-status', { id: oid, status: 'delivered' })).status, 200);
@@ -225,7 +237,7 @@ test('Sokal Bela dashboards, order queue and delivery run stay Sokal Bela-only',
   const s = await approvedShop({ minOrder: 0 });
   const p = (await S(s.owner, 'product-create', productBody({ price: 999, stock: 2 }))).payload.id;
   const tomorrow = bill.addDays(bill.istToday(), 1);
-  const placed = await call(orders, 'POST', { body: { ...buyer, deliverySchedule: { type: 'dates', dates: [tomorrow] }, items: [{ productId: p, qty: 1 }] } });
+  const placed = await order({ ...buyer, deliverySchedule: { type: 'dates', dates: [tomorrow] }, items: [{ productId: p, qty: 1 }] });
   assert.equal(placed.status, 201, JSON.stringify(placed.payload));
   // A low-stock partner product must not show as Sokal Bela low stock.
   const after = (await M(boss, 'overview')).payload;
@@ -261,7 +273,7 @@ test('owner console (/neon-admin) only shows and edits Sokal Bela orders and pro
 
   const s = await approvedShop({ minOrder: 0 });
   const p = (await S(s.owner, 'product-create', productBody({ price: 77, stock: 1 }))).payload.id;
-  const placed = await call(orders, 'POST', { body: { ...buyer, items: [{ productId: p, qty: 1 }] } });
+  const placed = await order({ ...buyer, items: [{ productId: p, qty: 1 }] });
   assert.equal(placed.status, 201);
   const oid = (await conn.query('SELECT id::text FROM orders WHERE order_no=$1', [placed.payload.orderNo])).rows[0].id;
 
@@ -303,7 +315,7 @@ test('super admin can edit any shop, manage its products and stock, and run its 
   assert.equal((await M(boss, 'stock-adjust', { id: rice.id, delta: -50 })).status, 409);
   assert.equal((await M(boss, 'product-save', { id: rice.id, price: 65, stock: 8, active: true })).status, 200);
   // Run the partner's order.
-  const placed = await call(orders, 'POST', { body: { ...buyer, items: [{ productId: rice.id, qty: 2 }] } });
+  const placed = await order({ ...buyer, items: [{ productId: rice.id, qty: 2 }] });
   assert.equal(placed.status, 201, JSON.stringify(placed.payload));
   const o = (await M(boss, 'orders', undefined, { shop: s.id })).payload.orders[0];
   assert.equal((await M(boss, 'order-status', { id: o.id, status: 'cancelled' })).status, 200);
@@ -346,7 +358,137 @@ test('sellers restock, edit inline, filter inventory, and cannot touch other sho
   const house = (await conn.query('SELECT id::text FROM products WHERE shop_id=1 LIMIT 1')).rows[0].id;
   assert.equal((await S(a.owner, 'stock-adjust', { id: house, delta: 5 })).status, 404);
   // Selling reduces stock; the seller sees it.
-  const placed = await call(orders, 'POST', { body: { ...buyer, items: [{ productId: p, qty: 4 }] } });
+  const placed = await order({ ...buyer, items: [{ productId: p, qty: 4 }] });
   assert.equal(placed.status, 201, JSON.stringify(placed.payload));
   assert.equal((await S(a.owner, 'products')).payload.products.find(x => x.id === p).stock, 0);
+});
+
+// ---------- hardening ----------
+async function shopWithProduct(extra, product) {
+  const s = await approvedShop(extra);
+  const r = await S(s.owner, 'product-create', productBody(product));
+  assert.equal(r.status, 200, JSON.stringify(r.payload));
+  return { ...s, product: r.payload.id };
+}
+
+test('partner cash orders cannot be switched to online payment', async () => {
+  const s = await shopWithProduct({ minOrder: 0 }, { price: 100 });
+  const placed = await order({ ...buyer, items: [{ productId: s.product, qty: 1 }] });
+  assert.equal(placed.status, 201, JSON.stringify(placed.payload));
+  const pay = await call(payments, 'POST', { query: { action: 'order' }, body: { orderNo: placed.payload.orderNo, phone: buyer.phone } });
+  assert.equal(pay.status, 409);
+  assert.equal(pay.payload.code, 'PAYMENTS_DISABLED');
+  const row = (await conn.query('SELECT payment_method,payment_status FROM orders WHERE order_no=$1', [placed.payload.orderNo])).rows[0];
+  assert.deepEqual(row, { payment_method: 'cod', payment_status: 'unpaid' });
+});
+
+test('sellers can only move orders forward; a delivered order stays delivered', async () => {
+  const s = await shopWithProduct({ minOrder: 0 }, { price: 100 });
+  const placed = await order({ ...buyer, items: [{ productId: s.product, qty: 1 }] });
+  const oid = (await conn.query('SELECT id::text FROM orders WHERE order_no=$1', [placed.payload.orderNo])).rows[0].id;
+  assert.equal((await S(s.owner, 'order-status', { id: oid, status: 'out_for_delivery' })).status, 200, 'skipping ahead is fine');
+  assert.equal((await S(s.owner, 'order-status', { id: oid, status: 'confirmed' })).status, 409, 'no going back');
+  assert.equal((await S(s.owner, 'order-status', { id: oid, status: 'delivered' })).status, 200);
+  const undo = await S(s.owner, 'order-status', { id: oid, status: 'cancelled' });
+  assert.equal(undo.status, 409);
+  const row = (await conn.query('SELECT status,commission_amount::text FROM orders WHERE id=$1', [oid])).rows[0];
+  assert.equal(row.status, 'delivered');
+  // The platform admin can still correct it.
+  assert.equal((await M(boss, 'order-status', { id: oid, status: 'cancelled' })).status, 200);
+});
+
+test('checkout refuses a total the shopper did not see', async () => {
+  const s = await shopWithProduct({ minOrder: 0, deliveryFee: 20, freeDeliveryMin: 0 }, { price: 50, stock: 20 });
+  const items = [{ productId: s.product, qty: 1 }];
+  assert.equal((await order({ ...buyer, items })).status, 201, 'helper sends the right total');
+  const none = await call(orders, 'POST', { body: { ...buyer, items } });
+  assert.equal(none.payload.code, 'PRICE_CHANGED');
+  // Seller raises the price after the shopper loaded the page.
+  const p = (await S(s.owner, 'products')).payload.products[0];
+  await S(s.owner, 'product-quick', { id: p.id, price: 500, stock: p.stock, active: true });
+  const stale = await call(orders, 'POST', { body: { ...buyer, items, expectedTotal: 70 } });
+  assert.equal(stale.status, 409);
+  assert.equal(stale.payload.code, 'PRICE_CHANGED');
+});
+
+test('delivery charges are capped and shop text is single-line', async () => {
+  const owner = await signup();
+  const big = await S(owner, 'register', shopBody({ deliveryFee: 5000 }));
+  assert.equal(big.status, 400);
+  const crlf = await S(owner, 'register', shopBody({ name: 'Bhanu\r\nBcc: x@evil.test' }));
+  assert.equal(crlf.status, 201, JSON.stringify(crlf.payload));
+  const name = (await S(owner, 'me')).payload.shop.name;
+  assert.ok(!/[\r\n]/.test(name), name);
+});
+
+test('look-alike Sokal Bela names and web names are refused', async () => {
+  for (const extra of [{ name: 'Sokal Bela Official' }, { name: 'S.o.k.a.l Store' }, { slug: 'sokal-bela-2' }, { slug: 'the-sokal-shop' }]) {
+    const r = await S(await signup(), 'register', shopBody(extra));
+    assert.equal(r.status, 400, JSON.stringify(extra));
+  }
+});
+
+test('blocking a seller account suspends their shop and stops checkout', async () => {
+  const s = await shopWithProduct({ minOrder: 0 }, { price: 100 });
+  const uid = (await conn.query('SELECT owner_user_id::text AS id FROM shops WHERE id=$1', [s.id])).rows[0].id;
+  assert.equal((await M(boss, 'user-status', { id: uid, status: 'blocked' })).status, 200);
+  assert.equal((await conn.query('SELECT status FROM shops WHERE id=$1', [s.id])).rows[0].status, 'suspended');
+  // Even if an admin re-approves the shop by mistake, a blocked owner cannot take orders.
+  await conn.query("UPDATE shops SET status='active' WHERE id=$1", [s.id]);
+  const r = await order({ ...buyer, items: [{ productId: s.product, qty: 1 }] });
+  assert.equal(r.payload.code, 'SHOP_UNAVAILABLE');
+});
+
+test('live shops are suspended, not rejected', async () => {
+  const s = await approvedShop();
+  const r = await M(boss, 'shop-status', { id: s.id, status: 'rejected', note: 'no' });
+  assert.equal(r.status, 409);
+  assert.equal((await M(boss, 'shop-status', { id: s.id, status: 'suspended', note: 'Paused' })).status, 200);
+});
+
+test('odd filter values never crash the inventory list', async () => {
+  const s = await approvedShop();
+  for (const stock of ['constructor', '__proto__', 'toString', 'nope']) {
+    const r = await call(seller, 'GET', { cookie: s.owner.cookie, query: { action: 'products', stock } });
+    assert.equal(r.status, 200, stock);
+  }
+  const far = await call(seller, 'GET', { cookie: s.owner.cookie, query: { action: 'orders', offset: '999999999999' } });
+  assert.equal(far.status, 200);
+});
+
+// ---------- WhatsApp alerts ----------
+test('WhatsApp alert goes to the owner for every order and never breaks checkout', async () => {
+  const wa = require('../lib/whatsapp');
+  const s = await shopWithProduct({ minOrder: 0, phone: '9811122233' }, { price: 100 });
+  const placed = await order({ ...buyer, items: [{ productId: s.product, qty: 1 }] });
+  assert.equal(placed.status, 201, 'unconfigured WhatsApp does not affect checkout');
+  const oid = (await conn.query('SELECT id::text FROM orders WHERE order_no=$1', [placed.payload.orderNo])).rows[0].id;
+  assert.deepEqual(await wa.notify(oid), { sent: 0, reason: 'NOT_CONFIGURED' });
+
+  Object.assign(process.env, { WHATSAPP_TOKEN: 't', WHATSAPP_PHONE_ID: '123', ADMIN_WHATSAPP: '9800099999' });
+  try {
+    const calls = [];
+    const ok = async (url, init) => { calls.push({ url, body: JSON.parse(init.body) }); return { ok: true }; };
+    assert.equal((await wa.notify(oid, ok)).sent, 1);
+    assert.equal(calls[0].body.to, '919800099999', 'partner orders go to the owner, not the shop');
+    process.env.WHATSAPP_NOTIFY_SHOPS = 'true'; calls.length = 0;
+    assert.equal((await wa.notify(oid, ok)).sent, 2);
+    assert.deepEqual(calls.map(x => x.body.to).sort(), ['919800099999', '919811122233']);
+    delete process.env.WHATSAPP_NOTIFY_SHOPS;
+    assert.match(calls[0].body.text.body, new RegExp(placed.payload.orderNo));
+    const houseItem = (await conn.query("SELECT id::text FROM products WHERE shop_id=1 AND active AND stock>5 AND price>=100 ORDER BY price DESC LIMIT 1")).rows[0].id;
+    const h = await order({ ...buyer, items: [{ productId: houseItem, qty: 1 }] });
+    assert.equal(h.status, 201, JSON.stringify(h.payload));
+    const hid = (await conn.query('SELECT id::text FROM orders WHERE order_no=$1', [h.payload.orderNo])).rows[0].id;
+    calls.length = 0;
+    await wa.notify(hid, ok);
+    assert.equal(calls[0].body.to, '919800099999');
+    // A failing provider reports a code and throws nothing.
+    const down = async () => ({ ok: false, status: 401 });
+    assert.deepEqual(await wa.notify(oid, down), { sent: 0, reason: 'WHATSAPP_HTTP_401' });
+    // Template mode sends the approved template.
+    process.env.WHATSAPP_TEMPLATE = 'new_order';
+    calls.length = 0; await wa.notify(oid, ok);
+    assert.equal(calls[0].body.template.name, 'new_order');
+  } finally { for (const k of ['WHATSAPP_TOKEN', 'WHATSAPP_PHONE_ID', 'ADMIN_WHATSAPP', 'WHATSAPP_TEMPLATE']) delete process.env[k]; }
 });
