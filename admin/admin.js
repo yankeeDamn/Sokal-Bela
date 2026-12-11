@@ -6,7 +6,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const inr = n => '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 const dt = v => v ? new Date(v).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : '—';
 const dOnly = v => v ? new Date(v + 'T00:00:00Z').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '—';
-const TONES = { new: 'amber', confirmed: 'blue', out_for_delivery: 'blue', delivered: 'green', cancelled: 'red', pending: 'amber', active: 'green', paused: 'grey', paid: 'green', unpaid: 'grey', failed: 'red', created: 'amber', expired: 'red', blocked: 'red', login_success: 'green', login_failed: 'red', login_blocked: 'red', signup: 'blue', logout: 'grey', password_changed: 'amber', admin_action: 'blue' };
+const TONES = { new: 'amber', confirmed: 'blue', out_for_delivery: 'blue', delivered: 'green', cancelled: 'red', pending: 'amber', active: 'green', paused: 'grey', paid: 'green', unpaid: 'grey', failed: 'red', created: 'amber', expired: 'red', blocked: 'red', suspended: 'red', rejected: 'red', login_success: 'green', login_failed: 'red', login_blocked: 'red', signup: 'blue', logout: 'grey', password_changed: 'amber', admin_action: 'blue' };
 const pretty = v => String(v).replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
 const badge = v => '<span class="badge ' + (TONES[v] || 'grey') + '">' + esc(pretty(v)) + '</span>';
 const FREQ = { daily: 'Daily', mon_sat: 'Mon–Sat', weekly: 'Weekly' };
@@ -49,11 +49,12 @@ async function act(action, body, ok = 'Saved') {
 }
 
 /* ---------- shell ---------- */
-const NAV = [['overview', '📊', 'Overview'], ['orders', '🧺', 'Orders'], ['deliveries', '🚚', 'Deliveries'], ['passes', '🌅', 'Morning Passes'], ['products', '🥛', 'Products & prices'], ['gatepass', '🎫', 'Gatepass'], ['customers', '👥', 'Customers'], ['payments', '💳', 'Payments'], ['logs', '🔐', 'Sign-in logs']];
+const NAV = [['overview', '📊', 'Overview'], ['orders', '🧺', 'Orders'], ['shops', '🏪', 'Partner shops'], ['deliveries', '🚚', 'Deliveries'], ['passes', '🌅', 'Morning Passes'], ['products', '🥛', 'Products & prices'], ['gatepass', '🎫', 'Gatepass'], ['customers', '👥', 'Customers'], ['payments', '💳', 'Payments'], ['logs', '🔐', 'Sign-in logs']];
 function drawNav() {
-  $('nav').innerHTML = NAV.map(([id, icon, name]) => '<button data-view="' + id + '"' + (state.view === id ? ' aria-current="page"' : '') + '><span>' + icon + '</span>' + name +
+  $('nav').innerHTML = NAV.map(([id, icon, name]) => '<button data-view="' + id + '"' + (state.view === id || (id === 'shops' && /^shop(stock|edit)$/.test(state.view)) ? ' aria-current="page"' : '') + '><span>' + icon + '</span>' + name +
     (state.counts[id] ? '<span class="count">' + state.counts[id] + '</span>' : '') + '</button>').join('');
-  $('title').textContent = (NAV.find(n => n[0] === state.view) || NAV[0])[2];
+  const sub = { shopstock: 'Partner shop · products & stock', shopedit: 'Partner shop · details' }[state.view];
+  $('title').textContent = sub || (NAV.find(n => n[0] === state.view) || NAV[0])[2];
 }
 function showLogin() { $('app').hidden = true; $('login').hidden = false; }
 function showApp() { $('login').hidden = true; $('app').hidden = false; $('who').textContent = state.admin.name + ' · ' + state.admin.phone; }
@@ -70,7 +71,7 @@ async function render() {
   const view = $('view');
   try { view.innerHTML = await VIEWS[state.view](); } catch (e) { if (!/sign in/i.test(e.message)) view.innerHTML = '<div class="panel"><p class="err">' + esc(e.message) + '</p></div>'; return; }
   bindView();
-  api('overview').then(o => { state.counts = { orders: o.kpis.open_orders, passes: o.kpis.pending_passes, deliveries: o.kpis.due_today }; drawNav(); }).catch(() => {});
+  api('overview').then(o => { state.counts = { orders: o.kpis.open_orders, passes: o.kpis.pending_passes, deliveries: o.kpis.due_today, shops: o.kpis.pending_shops }; drawNav(); }).catch(() => {});
 }
 
 /* ---------- Overview ---------- */
@@ -108,6 +109,8 @@ VIEWS.overview = async () => {
     kpi('Deliveries today', k.due_today, 'Morning Pass runs') +
     kpi('Active passes', k.active_passes, k.pending_passes + ' awaiting approval') +
     kpi('Customers', k.customers, '+' + k.new_customers_7d + ' this week') +
+    kpi('Partner shops', k.active_shops ?? 0, (k.pending_shops ?? 0) + ' awaiting approval · ' + (k.partner_orders_today ?? 0) + ' orders today') +
+    kpi('Partner sales · 30 days', inr(k.partner_sales_30d), inr(k.platform_fees_30d) + ' platform fees earned') +
     kpi('Failed sign-ins · 24h', k.failed_logins_24h, k.failed_logins_24h > 10 ? 'Unusually high' : 'Normal') + '</div>' +
     '<div class="grid2"><section class="panel"><div class="panel-head"><div><h2>Daily sales</h2><p class="sub">Last 14 days · ' + inr(week) + ' in the past 7 days</p></div>' +
     '<div class="seg" role="group" aria-label="View"><button data-chartview="chart" aria-pressed="true">Chart</button><button data-chartview="table" aria-pressed="false">Table</button></div></div>' +
@@ -122,17 +125,101 @@ VIEWS.overview = async () => {
     (o.recentAuth.map(r => '<li><div>' + esc(r.name || r.phone || 'Unknown') + '<small>' + dt(r.created_at) + '</small></div>' + badge(r.event) + '</li>').join('') || '<li class="empty">No activity yet.</li>') + '</ul></section></div>';
 };
 
+/* ---------- Partner shops ---------- */
+const SHOP_STATES = ['pending', 'active', 'suspended', 'rejected'];
+VIEWS.shops = async () => {
+  const f = filt('shops');
+  const r = await api('shops', { query: { status: f.status || '', q: f.q || '' } });
+  const chip = (v, label) => '<button class="btn small' + ((f.status || '') === v ? ' primary' : '') + '" data-shopfilter="' + v + '">' + label + '</button>';
+  const actions = s => {
+    if (s.is_house) return '<small>Your own shop</small>';
+    const b = (to, label, cls = '') => '<button class="btn small ' + cls + '" data-shop="' + s.id + '" data-to="' + to + '" data-name="' + esc(s.name) + '">' + label + '</button>';
+    return '<div class="row">' + (s.status !== 'active' ? b('active', s.status === 'pending' ? 'Approve' : 'Reactivate', 'primary') : '') +
+      (s.status === 'active' ? b('suspended', 'Suspend', 'danger') : '') + (s.status === 'pending' ? b('rejected', 'Reject', 'danger') : '') + '</div>';
+  };
+  return '<div class="toolbar">' + chip('', 'All') + SHOP_STATES.map(v => chip(v, pretty(v))).join('') +
+    '<input id="f-q" placeholder="Search shop name, web name, phone" value="' + esc(f.q || '') + '"><button class="btn" data-apply="shops">Search</button></div>' +
+    '<p class="sub">Partner shops list their own products and deliver their own orders. Approve a shop to publish it at /shops. The platform fee is a percentage of each delivered order\'s item subtotal.</p>' +
+    '<section class="panel scroll">' + (r.shops.length ? '<table class="tbl"><thead><tr><th>Shop</th><th>Delivery</th><th>30 days</th><th>Platform fee</th><th>Status</th></tr></thead><tbody>' +
+      r.shops.map(s => '<tr><td><strong>' + esc(s.name) + '</strong>' + (s.is_house ? '' : '<small><a href="/shops/?s=' + encodeURIComponent(s.slug) + '" target="_blank" rel="noopener">/shops/?s=' + esc(s.slug) + '</a></small>') +
+        (s.owner_name ? '<small>👤 ' + esc(s.owner_name) + ' · <a href="tel:' + esc(s.owner_phone) + '">' + esc(s.owner_phone) + '</a>' + (s.owner_email ? ' · ' + esc(s.owner_email) : '') + '</small>' : '') +
+        (s.address ? '<small>' + esc(s.address) + '</small>' : '') + '<small>Since ' + dt(s.created_at) + '</small></td>' +
+        '<td>' + (s.is_house ? '<small>Store settings</small>' : '<small>Pincodes: ' + esc((s.delivery_pincodes || []).join(', ')) + '</small><small>Min ' + inr(s.min_order) + ' · fee ' + inr(s.delivery_fee) + (Number(s.free_delivery_min) ? ' · free over ' + inr(s.free_delivery_min) : '') + '</small>' + (s.delivery_note ? '<small>' + esc(s.delivery_note) + '</small>' : '')) + '</td>' +
+        '<td>' + s.orders_30d + ' orders<small>' + inr(s.sales_30d) + ' sales</small><small>' + s.live_products + ' of ' + s.products + ' products live</small>' +
+        '<small><button class="linkbtn" data-shoporders="' + s.id + '">View orders →</button></small>' +
+        (s.is_house ? '' : '<div class="row" style="margin-top:6px"><button class="btn small" data-shopstock="' + s.id + '">📦 Products & stock</button><button class="btn small" data-shopedit="' + s.id + '">✏️ Edit details</button></div>') + '</td>' +
+        '<td>' + (s.is_house ? '—' : '<div class="row"><input type="number" min="0" max="50" step="0.5" style="width:80px" data-feeinput="' + s.id + '" value="' + Number(s.commission_pct) + '" aria-label="Platform fee percent">%<button class="btn small" data-fee="' + s.id + '">Save</button></div><small>' + inr(s.commission_30d) + ' earned (delivered)</small>') + '</td>' +
+        '<td>' + badge(s.status) + (s.status_note ? '<small>' + esc(s.status_note) + '</small>' : '') + actions(s) + '</td></tr>').join('') + '</tbody></table>'
+      : '<p class="empty">No shops match. Sellers register at /seller.</p>') + '</section>';
+};
+
+const SHOP_KINDS = [['vegetable', '🥬 Vegetables'], ['dairy', '🥛 Dairy'], ['eggs', '🥚 Eggs'], ['chicken', '🍗 Chicken'], ['mutton', '🍖 Mutton'], ['grocery', '🛒 Grocery'], ['other', '📦 Other']];
+async function partnerShop(sid) {
+  const r = await api('shops');
+  state.shopList = r.shops.filter(x => !x.is_house);
+  const s = state.shopList.find(x => x.id === sid);
+  if (!s) throw Error('Shop not found.');
+  return s;
+}
+const shopHeader = s => '<div class="toolbar"><button class="btn small" data-view="shops">← All shops</button><strong>🏪 ' + esc(s.name) + '</strong> ' + badge(s.status) +
+  '<span class="sub">Owner ' + esc(s.owner_name || '—') + ' · ' + esc(s.owner_phone || '') + '</span>' +
+  '<button class="btn small" data-shopstock="' + s.id + '">📦 Products & stock</button><button class="btn small" data-shopedit="' + s.id + '">✏️ Edit details</button><button class="btn small" data-shoporders="' + s.id + '">🧺 Orders</button></div>';
+// Super admin: any partner shop's inventory, with the same tools the seller has.
+VIEWS.shopstock = async () => {
+  const f = filt('shopstock'), s = await partnerShop(f.shop);
+  const r = await api('products', { query: { shop: s.id, stock: f.stock || '' } }), m = r.summary;
+  const chip = (v, label, n) => '<button class="btn small' + ((f.stock || '') === v ? ' primary' : '') + '" data-stockfilter="' + v + '">' + label + (n === undefined ? '' : ' · ' + n) + '</button>';
+  return shopHeader(s) +
+    '<div class="kpis"><div class="kpi"><div class="l">Products</div><div class="v">' + m.total + '</div><div class="s">' + m.live + ' on sale</div></div>' +
+    '<div class="kpi"><div class="l">Low stock</div><div class="v">' + m.low + '</div><div class="s">5 or fewer left</div></div><div class="kpi"><div class="l">Out of stock</div><div class="v">' + m.out + '</div><div class="s">' + m.off + ' switched off</div></div>' +
+    '<div class="kpi"><div class="l">Stock value</div><div class="v">' + inr(m.stock_value) + '</div><div class="s">Price × stock, on sale</div></div></div>' +
+    '<div class="toolbar">' + chip('', 'All', m.total) + chip('low', 'Low stock', m.low) + chip('out', 'Out of stock', m.out) + chip('off', 'Off sale', m.off) + '</div>' +
+    '<section class="panel scroll"><table class="tbl"><thead><tr><th>Product</th><th>Price (₹)</th><th>Stock</th><th>Add / remove</th><th>On sale</th><th></th></tr></thead><tbody>' +
+    (r.products.map(p => '<tr data-prow="' + p.id + '"><td>' + esc(p.emoji) + ' <strong>' + esc(p.name_en) + '</strong><small>' + esc(p.category) + ' · ' + esc(p.pack_size || p.unit) + '</small></td>' +
+      '<td><input class="inl" type="number" min="0" step="0.5" value="' + esc(p.price) + '" data-f="price" aria-label="Price"></td>' +
+      '<td><input class="inl sm" type="number" min="0" step="1" value="' + p.stock + '" data-f="stock" aria-label="Stock">' + (p.stock === 0 ? '<small class="err">Out</small>' : p.stock <= 5 ? '<small>Low</small>' : '') + '</td>' +
+      '<td><div class="row"><input class="inl sm" type="number" step="1" placeholder="+10" data-delta="' + p.id + '" aria-label="Units to add or remove"><button class="btn small" data-adjust="' + p.id + '">Apply</button></div></td>' +
+      '<td><label class="check"><input type="checkbox" data-f="active"' + (p.active ? ' checked' : '') + '> ' + (p.active ? 'On' : 'Off') + '</label></td>' +
+      '<td><button class="btn small primary" data-save="' + p.id + '">Save</button></td></tr>').join('') || '<tr><td colspan="6" class="empty">No products' + (f.stock ? ' in this filter' : '') + '.</td></tr>') + '</tbody></table></section>' +
+    '<section class="panel"><h2>Add a product to ' + esc(s.name) + '</h2><form id="new-product" class="form-row"><input type="hidden" name="shopId" value="' + s.id + '">' +
+    '<label>Type<select name="kind">' + SHOP_KINDS.map(([k, n]) => '<option value="' + k + '"' + (k === 'grocery' ? ' selected' : '') + '>' + n + '</option>').join('') + '</select></label>' +
+    '<label>Name (English)<input name="name_en" required maxlength="120"></label><label>Name (Bengali)<input name="name_bn" maxlength="120"></label><label>Category<input name="category" maxlength="80"></label>' +
+    '<label>Unit<select name="unit">' + unitOptions('pack') + '</select></label><label>Pack size<input name="pack_size" maxlength="40" placeholder="1 kg"></label>' +
+    '<label>Price (₹)<input name="price" type="number" min="0" step="0.5" required></label><label>Stock<input name="stock" type="number" min="0" value="0"></label><label>Emoji<input name="emoji" maxlength="8" value="🛒"></label>' +
+    '<label class="check"><input type="checkbox" name="active" checked> On sale now</label><button class="btn primary" type="submit">Add product</button></form></section>';
+};
+// Super admin: correct a partner shop's details and delivery rules.
+VIEWS.shopedit = async () => {
+  const s = await partnerShop(filt('shopedit').shop);
+  const v = k => esc(s[k] ?? '');
+  return shopHeader(s) + '<section class="panel"><h2>Shop details</h2><p class="sub">Changes are live immediately and logged. Web name: <strong>' + esc(s.slug) + '</strong> (fixed).</p>' +
+    '<form id="shop-edit" class="form-row" data-id="' + s.id + '">' +
+    '<label>Shop name<input name="name" required maxlength="80" value="' + v('name') + '"></label><label>Shop phone<input name="phone" required inputmode="numeric" maxlength="10" value="' + v('phone') + '"></label>' +
+    '<label>Address<input name="address" required maxlength="300" value="' + v('address') + '"></label><label>About<input name="description" maxlength="500" value="' + v('description') + '"></label>' +
+    '<label>Delivery pincodes<input name="deliveryPincodes" required value="' + esc((s.delivery_pincodes || []).join(', ')) + '"></label>' +
+    '<label>Minimum order (₹)<input name="minOrder" type="number" min="0" value="' + Number(s.min_order) + '"></label><label>Delivery fee (₹)<input name="deliveryFee" type="number" min="0" value="' + Number(s.delivery_fee) + '"></label>' +
+    '<label>Free delivery from (₹, 0 = never)<input name="freeDeliveryMin" type="number" min="0" value="' + Number(s.free_delivery_min) + '"></label>' +
+    '<label>Delivery note<input name="deliveryNote" maxlength="200" value="' + v('delivery_note') + '"></label><button class="btn primary" type="submit">Save shop details</button></form></section>';
+};
+
 /* ---------- Orders ---------- */
 const ORDER_STATUSES = ['new', 'confirmed', 'out_for_delivery', 'delivered', 'cancelled'];
 const filt = (name, extra = {}) => ({ ...(state.page[name] || {}), ...extra });
+async function shopOptions() {
+  if (!state.shopList) state.shopList = (await api('shops')).shops.filter(x => !x.is_house);
+  return state.shopList;
+}
 VIEWS.orders = async () => {
   const f = filt('orders'), off = f.offset || 0;
-  const r = await api('orders', { query: { status: f.status || '', payment: f.payment || '', q: f.q || '', date: f.date || '', gift: f.gift || '', offset: off } });
+  const partners = await shopOptions();
+  const shopPick = '<select id="f-shop" aria-label="Shop"><option value="">Sokal Bela orders</option><option value="all"' + (f.shop === 'all' ? ' selected' : '') + '>All shops</option>' +
+    partners.map(x => '<option value="' + x.id + '"' + (f.shop === x.id ? ' selected' : '') + '>🏪 ' + esc(x.name) + '</option>').join('') + '</select>';
+  const r = await api('orders', { query: { status: f.status || '', payment: f.payment || '', q: f.q || '', date: f.date || '', gift: f.gift || '', shop: f.shop || '', offset: off } });
   const opt = (arr, cur) => arr.map(v => '<option value="' + v + '"' + (cur === v ? ' selected' : '') + '>' + pretty(v) + '</option>').join('');
   return '<div class="toolbar"><input id="f-q" placeholder="Search order, phone, name" value="' + esc(f.q || '') + '"><select id="f-status"><option value="">All statuses</option>' + opt(ORDER_STATUSES, f.status) + '</select>' +
-    '<select id="f-payment"><option value="">Any payment</option>' + opt(['unpaid', 'pending', 'paid', 'failed'], f.payment) + '</select><input id="f-date" type="date" aria-label="Delivery date" value="' + esc(f.date || '') + '"><select id="f-gift" aria-label="Gift filter"><option value="">All orders</option><option value="1"' + (f.gift ? ' selected' : '') + '>🎁 Surprise gifts</option></select><button class="btn" data-apply="orders">Filter</button><span class="sub">' + r.total + ' orders</span></div>' +
+    '<select id="f-payment"><option value="">Any payment</option>' + opt(['unpaid', 'pending', 'paid', 'failed'], f.payment) + '</select><input id="f-date" type="date" aria-label="Delivery date" value="' + esc(f.date || '') + '"><select id="f-gift" aria-label="Gift filter"><option value="">All orders</option><option value="1"' + (f.gift ? ' selected' : '') + '>🎁 Surprise gifts</option></select>' + shopPick + '<button class="btn" data-apply="orders">Filter</button>' + (f.shop && f.shop !== '' ? '<span class="badge amber">' + (f.shop === 'all' ? 'Includes partner shops' : 'Partner shop: they deliver') + '</span>' : '') + '<span class="sub">' + r.total + ' orders</span></div>' +
     '<section class="panel scroll">' + (r.orders.length ? '<table class="tbl"><thead><tr><th>Order</th><th>Customer</th><th>Items</th><th class="num">Total</th><th>Payment</th><th>Status</th></tr></thead><tbody>' +
-      r.orders.map(o => '<tr><td><strong>' + esc(o.order_no) + '</strong><small>' + dt(o.created_at) + '</small><small>' + esc(o.delivery_slot) + '</small>' + scheduleHtml(o) + '</td>' +
+      r.orders.map(o => '<tr><td><strong>' + esc(o.order_no) + '</strong>' + (o.shop_id && o.shop_id !== '1' ? '<small>🏪 ' + esc(o.shop_name) + ' · shop delivers</small>' : '') + '<small>' + dt(o.created_at) + '</small><small>' + esc(o.delivery_slot) + '</small>' + scheduleHtml(o) + '</td>' +
         '<td>' + esc(o.customer_name) + '<small><a href="tel:' + esc(o.phone) + '">' + esc(o.phone) + '</a></small><small>' + esc(o.address) + ', ' + esc(o.pincode) + '</small>' + (o.notes ? '<small>📝 ' + esc(o.notes) + '</small>' : '') + '</td>' +
         '<td>' + o.items.map(i => esc(i.name) + ' × ' + i.qty).join('<br>') + '</td><td class="num"><strong>' + inr(o.total) + '</strong>' + (Number(o.delivery_fee) ? '<small>incl. ' + inr(o.delivery_fee) + ' delivery</small>' : '') + '</td>' +
         '<td>' + badge(o.payment_status) + '<small>' + (o.payment_method === 'online' ? 'Online · Cashfree' : 'Cash / UPI') + '</small>' +
@@ -257,8 +344,29 @@ document.addEventListener('click', async e => {
   const cv = t.closest('[data-chartview]');
   if (cv) { const tbl = cv.dataset.chartview === 'table'; $('chart').hidden = tbl; $('chart-table').hidden = !tbl; cv.parentElement.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === cv))); return; }
   const ap = t.closest('[data-apply]');
-  if (ap) { const v = ap.dataset.apply; state.page[v] = { q: $('f-q')?.value.trim(), status: $('f-status')?.value, payment: $('f-payment')?.value, event: $('f-event')?.value, date: $('f-date')?.value, gift: $('f-gift')?.value }; return render(); }
+  if (ap) { const v = ap.dataset.apply; state.page[v] = { q: $('f-q')?.value.trim(), status: $('f-status')?.value, payment: $('f-payment')?.value, event: $('f-event')?.value, date: $('f-date')?.value, gift: $('f-gift')?.value, shop: v === 'orders' ? $('f-shop')?.value : undefined }; return render(); }
   const pg = t.closest('[data-page]'); if (pg) { state.page[pg.dataset.page] = filt(pg.dataset.page, { offset: Number(pg.dataset.off) }); return render(); }
+  const ss = t.closest('[data-shopstock]'); if (ss) { state.page.shopstock = { shop: ss.dataset.shopstock }; state.view = 'shopstock'; return render(); }
+  const se = t.closest('[data-shopedit]'); if (se) { state.page.shopedit = { shop: se.dataset.shopedit }; state.view = 'shopedit'; return render(); }
+  const stf = t.closest('[data-stockfilter]'); if (stf) { state.page.shopstock = filt('shopstock', { stock: stf.dataset.stockfilter }); return render(); }
+  const adj = t.closest('[data-adjust]');
+  if (adj) {
+    const n = Number(document.querySelector('[data-delta="' + adj.dataset.adjust + '"]').value);
+    if (!Number.isInteger(n) || n === 0) return toast('Enter a whole number like 10 or -3.', true);
+    return act('stock-adjust', { id: adj.dataset.adjust, delta: n }, (n > 0 ? 'Added ' + n : 'Removed ' + -n) + ' units');
+  }
+  const sf = t.closest('[data-shopfilter]'); if (sf) { state.page.shops = { status: sf.dataset.shopfilter }; return render(); }
+  const so = t.closest('[data-shoporders]'); if (so) { state.page.orders = { shop: so.dataset.shoporders }; state.view = 'orders'; location.hash = 'orders'; return render(); }
+  const sh = t.closest('[data-shop]');
+  if (sh) {
+    state.shopList = null;
+    const to = sh.dataset.to;
+    if (to === 'active') { if (!confirm('Publish ' + sh.dataset.name + '? Customers will be able to order from it.')) return; return act('shop-status', { id: sh.dataset.shop, status: to }, 'Shop is live'); }
+    const note = prompt((to === 'suspended' ? 'Suspend ' : 'Reject ') + sh.dataset.name + '. Reason the shop owner will see:');
+    if (note && note.trim()) return act('shop-status', { id: sh.dataset.shop, status: to, note: note.trim() }, 'Shop updated');
+    return;
+  }
+  const fe = t.closest('[data-fee]'); if (fe) return act('shop-commission', { id: fe.dataset.fee, commissionPct: Number(document.querySelector('[data-feeinput="' + fe.dataset.fee + '"]').value) }, 'Platform fee saved');
   const pf = t.closest('[data-passfilter]'); if (pf) { state.page.passes = { status: pf.dataset.passfilter }; return render(); }
   const kd = t.closest('[data-kind]'); if (kd) { state.page.products = { kind: kd.dataset.kind }; return render(); }
   const op = t.closest('[data-act="order-payment"]'); if (op) return act('order-payment', { id: op.dataset.id, paymentStatus: op.dataset.pay }, 'Payment updated');
@@ -320,6 +428,11 @@ document.addEventListener('submit', async e => {
     const f = e.target.elements, required = f.required.checked;
     if (required && !confirm('Require a Gatepass? Customers without an active one will not be able to order.')) return;
     act('gatepass-settings', { required, fee: Number(f.fee.value), days: Number(f.days.value) }, 'Gatepass rules saved');
+  }
+  if (e.target.id === 'shop-edit') {
+    e.preventDefault();
+    state.shopList = null;
+    act('shop-save', { ...Object.fromEntries(new FormData(e.target)), id: e.target.dataset.id }, 'Shop details saved');
   }
   if (e.target.id === 'new-product') {
     e.preventDefault(); const v = Object.fromEntries(new FormData(e.target)); v.active = e.target.elements.active.checked;

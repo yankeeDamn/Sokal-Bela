@@ -1,0 +1,11 @@
+.banner{margin:16px 26px 0;padding:12px 16px;border-radius:12px;border:1px solid var(--line);background:var(--surface);max-width:1228px}
+.banner.pending{border-color:var(--gold);background:color-mix(in srgb,var(--gold) 14%,var(--surface))}
+.banner.bad{border-color:var(--danger);background:color-mix(in srgb,var(--danger) 10%,var(--surface))}
+.banner strong{display:block}.linkbtn.dark{color:var(--brand);text-align:center}
+.reg{max-width:760px}.reg h2{margin-top:0}.reg .form-row{margin-bottom:12px}.reg textarea{min-height:70px}
+.hint{color:var(--muted);font-size:.8rem;font-weight:500}
+.prow input[type=number]{width:96px}.prow input[type=text]{min-width:160px}
+.inl{display:flex;gap:8px;align-items:center;margin:4px 0 2px}.inl input[type=checkbox],input[type=checkbox]{width:18px;height:18px;min-height:0;padding:0}
+.reg label,#product-form label{margin-bottom:10px}
+.warn{color:#b26a00;font-weight:700}.tbl input.inl{width:96px}.tbl input.inl.sm{width:76px}
+#inv-q{max-width:220px}

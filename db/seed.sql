@@ -31,7 +31,7 @@ INSERT INTO products (kind,name_en,name_bn,category,unit,pack_size,price,stock,e
 ('dairy','Paneer','পনির','Paneer','pack','500 g',0,0,'🧀',FALSE,240),
 ('dairy','Ghee','ঘি','Ghee','pack','200 ml',0,0,'🧈',FALSE,250),
 ('dairy','Ghee','ঘি','Ghee','pack','500 ml',0,0,'🧈',FALSE,260)
-ON CONFLICT (kind,name_en,pack_size) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- EDIT ME: Phase 1 draft shop settings. Confirm the contact number before
 -- switching the storefront. These values are NOT yet used by the live website.
