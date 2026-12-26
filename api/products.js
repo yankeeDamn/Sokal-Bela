@@ -6,7 +6,7 @@ module.exports = function handler(req, res) {
   return res.status(200).json({
     success: false,
     products: [],
-    message: 'Using Firestore fallback for products'
+    message: 'Products are served by /api/v2/products'
   });
 };
 

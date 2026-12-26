@@ -5,43 +5,7 @@
   "buildCommand": "node build.js",
   "outputDirectory": "dist",
   "cleanUrls": true,
-  "rewrites": [
-    {
-      "source": "/secure-admin-portal",
-      "destination": "/api/secure-admin-portal"
-    }
-  ],
   "headers": [
-    {
-      "source": "/secure-admin-portal",
-      "headers": [
-        {
-          "key": "X-Robots-Tag",
-          "value": "noindex, nofollow, noarchive"
-        },
-        {
-          "key": "Cache-Control",
-          "value": "no-store"
-        },
-        {
-          "key": "X-Frame-Options",
-          "value": "DENY"
-        }
-      ]
-    },
-    {
-      "source": "/api/admin-data",
-      "headers": [
-        {
-          "key": "X-Robots-Tag",
-          "value": "noindex, nofollow, noarchive"
-        },
-        {
-          "key": "Cache-Control",
-          "value": "no-store"
-        }
-      ]
-    },
     {
       "source": "/neon-admin/:path*",
       "headers": [
@@ -185,6 +149,23 @@
           "value": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
         }
       ]
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/secure-admin-portal",
+      "destination": "/neon-admin/",
+      "permanent": false
+    },
+    {
+      "source": "/legacy-homepage",
+      "destination": "/",
+      "permanent": false
+    },
+    {
+      "source": "/legacy-homepage/:path*",
+      "destination": "/",
+      "permanent": false
     }
   ]
 }

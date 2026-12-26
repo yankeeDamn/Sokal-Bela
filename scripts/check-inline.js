@@ -21,11 +21,6 @@ for (const [ok, message] of checks) {
   if (!ok) throw new Error('Lint failed: ' + message);
 }
 
-const adminPage = fs.readFileSync('api/secure-admin-portal.js', 'utf8');
-const adminMatch = adminPage.match(/<script nonce="__NONCE__">([\s\S]*?)<\/script>/);
-if (!adminMatch) throw new Error('Admin inline script missing');
-new vm.Script(adminMatch[1].replace('__FIREBASE_CFG__', '{}'), { filename: 'admin portal inline JS' });
-if (!adminPage.includes('signInWithEmailAndPassword') || adminPage.includes("'/api/auth/verify-otp'")) throw new Error('Admin password login missing');
 const contactPage = fs.readFileSync('contact.html', 'utf8');
 for (const [, code] of contactPage.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
   new vm.Script(code, { filename: 'contact form inline JS' });
