@@ -49,7 +49,7 @@ function sanitizeCart(items){
  return [...map].map(([id,qty])=>({id,qty}));
 }
 function readCart(){try{return sanitizeCart(JSON.parse(localStorage.getItem(KEY)||'[]'));}catch{return [];}}
-function persist(){cart=sanitizeCart(cart);localStorage.setItem(KEY,JSON.stringify(cart));renderCart();}
+function persist(){cart=sanitizeCart(cart);try{localStorage.setItem(KEY,JSON.stringify(cart));}catch{/* storage may be blocked */}renderCart();}
 const byId=id=>[...products,...dairyProducts,...Object.values(shelves).flat()].find(p=>String(p.id)===String(id));
 const cartLines=()=>cart.map(c=>({...c,product:byId(c.id)})).filter(c=>c.product);
 function addToCart(id,qty){
@@ -60,6 +60,7 @@ function addToCart(id,qty){
  if(p.kind==='cake'&&otherInCart)return flash('Cakes are sent as gifts on their own. Please order your groceries first, then send the cake.',true);
  if(p.kind!=='cake'&&cakeInCart)return flash('Your basket has a gift cake. Check out the cake first, then order other items.',true);
  const item=cart.find(x=>x.id===String(id)),newQty=Math.min(50,p.stock,(item?.qty||0)+n);
+ if(item&&newQty<=item.qty)return flash('Your basket already has the most available for this item.',true);
  if(item)item.qty=newQty;else cart.push({id:String(id),qty:newQty});
  persist();flash('Added to basket · ঝুড়িতে যোগ হয়েছে');
 }
@@ -83,6 +84,7 @@ function go(id){
  if(id==='products'){go('vegetables');requestAnimationFrame(()=>$('products').scrollIntoView({behavior:'smooth'}));return;}
  if(id==='bulk'||id==='catering'){
   $('request-title').textContent=id==='bulk'?'🌾 Bulk Orders · পাইকারি অর্ডার':'🍽️ Catering Enquiry · ক্যাটারিং';
+  if($('request-type').value!==id)$('request-result').innerHTML='';
   $('request-type').value=id;id='request';
  }
  const screen=$(id);if(!screen||!screen.classList.contains('screen'))return;
@@ -102,6 +104,8 @@ function go(id){
  if(id==='checkout'&&typeof planBlocksCheckout==='function'&&planBlocksCheckout()){
   id='cart';document.querySelectorAll('.screen').forEach(node=>node.classList.toggle('active',node.id===id));
  }
+ const tab=document.querySelector('.tab.active');
+ if(tab)tab.parentElement.scrollTo({left:tab.offsetLeft-(tab.parentElement.clientWidth-tab.offsetWidth)/2,behavior:'smooth'});
  if(id==='cart'||id==='checkout')renderCart();
  if(typeof onScreen==='function')onScreen(id);
  window.scrollTo({top:0,behavior:'auto'});
@@ -111,7 +115,7 @@ function renderProducts(){
  const cats=['All',...new Set(products.map(p=>p.category))];
  $('categories').innerHTML=cats.map(c=>'<button type="button" class="chip'+(category===c?' active':'')+'" data-cat="'+escapeHtml(c)+'">'+escapeHtml(c)+'</button>').join('');
  const list=products.filter(p=>(category==='All'||p.category===category)&&[p.name_en,p.name_bn,p.category].some(x=>String(x||'').toLowerCase().includes(q)));
- $('item-count').textContent=list.length+' items';
+ $('item-count').textContent=list.length+(list.length===1?' item':' items');
  $('product-grid').innerHTML=list.length?list.map(p=>{
   const img=typeof p.image_url==='string'&&/^https:\/\//i.test(p.image_url);
   const picture=img?'<img src="'+escapeHtml(p.image_url)+'" alt="'+escapeHtml(p.name_en)+'" loading="lazy" onerror="this.nextElementSibling.hidden=false;this.remove();">':'';
@@ -121,7 +125,7 @@ function renderProducts(){
    '<div class="info"><h3>'+escapeHtml(p.name_en)+' <span lang="bn">'+escapeHtml(p.name_bn)+'</span></h3><p>'+escapeHtml(p.category)+'</p><div class="price">'+money(p.price)+' / '+escapeHtml(p.unit)+'</div></div>'+
    '<div class="actions"><input type="number" min="1" max="50" value="1" aria-label="Quantity for '+escapeHtml(p.name_en)+'" data-qty="'+p.id+'" '+(p.stock<1?'disabled':'')+'>'+
    '<button class="button primary" data-add="'+p.id+'" '+(p.stock<1?'disabled':'')+'>Add · যোগ</button></div></article>';
- }).join(''):'<p>No items are active yet. The owner must enter real prices and stock in Neon before enabling products.</p>';
+ }).join(''):'<p>'+(products.length?'No items match your search. · কিছু পাওয়া যায়নি।':'Nothing is available here yet. Please check back soon.')+'</p>';
  $('bucket-product').innerHTML=products.filter(p=>p.stock>0).map(p=>'<option value="'+p.id+'">'+escapeHtml(p.name_en)+' · '+money(p.price)+'</option>').join('');
 }
 // Dairy, newspapers, eggs, chicken, mutton and cakes share one card grid with
@@ -201,6 +205,7 @@ function renderBaskets(){
 }
 function addBasket(index){
  const basket=BASKETS[index];if(!basket)return;
+ if(cart.some(x=>byId(x.id)?.kind==='cake'))return flash('Your basket has a gift cake. Check out the cake first, then order other items.',true);
  let n=0;
  for(const [name,qty] of basket.items){
   const p=products.find(p=>p.name_en.toLowerCase()===name.toLowerCase()&&p.stock>0);if(!p)continue;
@@ -337,7 +342,7 @@ async function start(){
   const basket=event.target.closest('[data-basket]');if(basket){addBasket(Number(basket.dataset.basket));return;}
   const rem=event.target.closest('[data-remove]');if(rem){setQty(rem.dataset.remove,0);}
  });
- document.addEventListener('change',event=>{if(event.target.matches('[data-line]'))setQty(event.target.dataset.line,event.target.value);});
+ document.addEventListener('change',event=>{if(event.target.matches('[data-line]')){if(event.target.value.trim()==='')renderCart();else setQty(event.target.dataset.line,event.target.value);}});
  $('search').addEventListener('input',renderProducts);
  document.addEventListener('input',event=>{const kind=event.target.dataset?.shelfSearch;if(kind)renderShelf(kind);});
  $('bucket-form').addEventListener('submit',event=>{event.preventDefault();addToCart($('bucket-product').value,Number($('bucket-qty').value));});
