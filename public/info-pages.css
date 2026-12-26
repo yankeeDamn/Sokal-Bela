@@ -16,3 +16,12 @@ button{background:var(--green);color:white;border:0;padding:12px 22px;border-rad
 .hp{position:absolute;left:-9999px}.notice{min-height:32px;margin-top:10px}.ok{color:var(--green)}.error{color:#be2626}
 details{margin:14px 0;padding:14px 18px;border-radius:10px;border:1px solid var(--line)}summary{cursor:pointer;font-weight:700}
 footer{background:var(--forest);color:#fff;margin-top:45px;padding:30px 20px}footer .inner{max-width:1080px;margin:auto;display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}footer a{color:#e6f6e9}
+/* Gentle entrance and hover motion for the information pages. */
+@media(prefers-reduced-motion:no-preference){
+ .content{animation:rise .6s cubic-bezier(.2,.7,.2,1) backwards}
+ .tile{animation:rise .6s .15s cubic-bezier(.2,.7,.2,1) backwards;transition:transform .2s ease,box-shadow .2s ease}
+ .tile:nth-child(2){animation-delay:.25s}.tile:nth-child(3){animation-delay:.35s}
+ details[open]>:not(summary){animation:rise .35s ease}
+}
+@keyframes rise{from{opacity:0;translate:0 20px}}
+@media(hover:hover){.tile:hover{transform:translateY(-4px);box-shadow:0 10px 22px #11341c1c}}

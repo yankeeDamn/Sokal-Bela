@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#1e5a28"><meta name="robots" content="index,follow">
 <title>Sokal Bela · Fresh Vegetables, Dairy, Eggs, Meat & Cakes · Rampurhat</title>
-<link rel="stylesheet" href="/phase2-preview/style.css"><link rel="stylesheet" href="/public/account.css"><link rel="canonical" href="https://sokal-bela.vercel.app/"></head>
+<link rel="stylesheet" href="/phase2-preview/style.css"><link rel="stylesheet" href="/public/account.css"><link rel="stylesheet" href="/public/motion.css"><link rel="canonical" href="https://sokal-bela.vercel.app/"></head>
 <body>
 <header class="top"><div class="top-inner">
   <button class="brand" type="button" data-go="vegetables">🥬 <span>Sokal Bela<small>সকাল বেলা · Rampurhat</small></span></button>
@@ -21,8 +21,11 @@
 </nav>
 <main id="main">
 <section id="vegetables" class="screen active">
- <div class="hero"><p class="eyebrow">LOCAL FRESHNESS · RAMPURHAT, BIRBHUM</p><h1>Fresh vegetables, right at your door.<span lang="bn">সকালের তাজা বাজার</span></h1><p>Choose your vegetables. We confirm the order by WhatsApp or phone. Pay cash or UPI on delivery.</p>
+ <div class="hero"><div class="hero-copy"><p class="eyebrow">LOCAL FRESHNESS · RAMPURHAT, BIRBHUM</p><h1>Fresh vegetables, right at your door.<span lang="bn">সকালের তাজা বাজার</span></h1><p>Choose your vegetables. We confirm the order by WhatsApp or phone. Pay cash or UPI on delivery.</p>
  <div class="hero-actions"><button data-go="products" type="button" class="button amber">Shop today's produce</button><button data-go="bulk" class="button outline" type="button">Bulk orders</button></div></div>
+ <figure class="hero-film"><video id="hero-video" muted loop playsinline preload="none" width="960" height="540" poster="/public/media/how-it-works.jpg" aria-label="How Sokal Bela works: choose fresh vegetables, we confirm on WhatsApp, we deliver to your door">
+ <source src="/public/media/how-it-works.webm" type="video/webm"><source src="/public/media/how-it-works.mp4" type="video/mp4"></video>
+ <button type="button" id="film-toggle" class="film-toggle" aria-label="Play video">▶</button></figure></div>
  <div class="gift-cta home-gift"><div><h2>🎂 Send a Surprise Cake to Someone You Love</h2><p lang="bn">প্রিয়জনকে সারপ্রাইজ কেক পাঠান</p>
  <p>Birthdays, anniversaries, a little thank-you. Pick a cake, tell us who and when, and we deliver it with your message.</p></div>
  <button type="button" class="button amber" data-go="cake">Send a cake · কেক পাঠান</button></div>
@@ -156,5 +159,6 @@
 <script src="/phase2-preview/app.js" defer></script>
 <script src="/js/delivery.js" defer></script>
 <script src="/js/account.js" defer></script>
+<script src="/js/motion.js" defer></script>
 <script type="module" src="/config/contact.mjs"></script>
 </body></html>
