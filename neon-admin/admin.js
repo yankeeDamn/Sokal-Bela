@@ -5,7 +5,7 @@ const SECTIONS={
  orders:['FULFILMENT','Orders','Review customers, delivery details, payment totals and notification status.'],
  products:['CATALOGUE','Inventory','Update prices, stock quantities and visibility safely.'],
  subscriptions:['RECURRING REQUESTS','Morning Pass','Confirm or pause customer dairy requests.'],
- requests:['CUSTOMER REQUESTS','Enquiries','Track bulk vegetable and catering enquiries.'],
+ requests:['CUSTOMER REQUESTS','Enquiries','Track bulk, catering and contact-form messages.'],
  kitchen:['PARTNER PRODUCTS','Kitchen','Control visibility of existing approved affiliate items.'],
  campaigns:['GROWTH','Campaigns & advertising','Plan offers, manage budgets and create trackable campaign links.'],
  settings:['STORE CONFIGURATION','Shop settings','Read-only operational settings from Neon.']
@@ -224,10 +224,10 @@ function renderSubscriptions(data){
 function renderRequests(data){
  $('view').append(makeTable([
   ['Type',r=>line(r.request_type,date(r.created_at))],
-  ['Customer',r=>line(r.contact_name,r.phone)],
+  ['Customer',r=>line(r.contact_name,r.phone||r.email)],
   ['Event',r=>line(r.event_date||'To confirm',r.guest_count?str(r.guest_count)+' guests':'')],
   ['Status',r=>{const sel=editSelect(r.status,REQUEST),w=node('div');w.append(sel,button('Save','small primary',()=>save({action:'request-status',id:r.id,status:sel.value},'enquiry status').catch(e=>notice(e.message,true))));return w;}],
-  ['Details',r=>button('View','small outline',()=>showDetails('Customer enquiry',root=>root.append(details(r,[['Name','contact_name'],['Phone','phone'],['Address','address'],['Event','event_date'],['Guests','guest_count'],['Requirements','notes'],['Status','status']]))))]
+  ['Details',r=>button('View','small outline',()=>showDetails('Customer enquiry',root=>root.append(details(r,[['Name','contact_name'],['Phone','phone'],['Email','email'],['Address','address'],['Event','event_date'],['Guests','guest_count'],['Message / requirements','notes'],['Status','status']]))))]
  ],data));
 }
 function renderKitchen(data){

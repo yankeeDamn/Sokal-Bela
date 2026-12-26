@@ -1,5 +1,5 @@
 User-agent: *
 Allow: /
-Disallow: /secure-admin-portal
+Disallow: /neon-admin
 Disallow: /api/
 Sitemap: https://sokal-bela.vercel.app/sitemap.xml

@@ -35,12 +35,12 @@ Owner (pricing, quotes, suppliers) · Shop helper (packing, counter) · Delivery
 ## 6. Setup checklist
 - [ ] WhatsApp Business app on the shop number: greeting message, catalogue, business hours, quick replies
 - [ ] Facebook Page created; put its link in the site (search `facebook.com` in index.html)
-- [ ] Firebase project connected (`firebase-config.js`) and admin login set
+- [ ] Neon database connected (`DATABASE_URL`) and admin account set (`scripts/make-admin.js`)
 - [ ] Real product list, photos and prices added in Admin
 - [ ] UPI QR code printed at the shop counter
 - [ ] FSSAI registration/licence for food and catering (check current rules for your turnover)
 - [ ] Local trade licence / Gram Panchayat or municipality requirements
-- [ ] Deploy: `firebase deploy --only hosting,firestore` or any static host
+- [ ] Deploy: push to `main`; Vercel deploys it
 - [ ] Share the site link on WhatsApp status, Facebook and shop banner
 
 ## 7. Suggested WhatsApp quick replies
@@ -53,7 +53,7 @@ Owner (pricing, quotes, suppliers) · Shop helper (packing, counter) · Delivery
 - Delivery pincodes: `DELIVERY_PINCODES`
 - Set the business call and WhatsApp numbers in `config/contact.mjs` using `SOKAL_BELA_PHONE` and `SOKAL_BELA_WHATSAPP`.
 - Facebook link: `facebook.com`
-- Admin panel: open your site link followed by `/secure-admin-portal` (example: `yoursite.vercel.app/#admin`). The secure operations portal is hosted separately from the customer-facing storefront.
+- Admin panel: your site link followed by `/admin`, or `/neon-admin` for the operations console.
 
 ## 9. Product pictures
 - The picture always follows the product **name** (English, Bengali or Hindi). Potato gets the potato picture, Cauliflower gets the cauliflower picture, and so on. The Image URL stored in the database is ignored for any vegetable the app recognises.

@@ -2,17 +2,14 @@
 
 A vanilla HTML, CSS and JavaScript storefront for fresh vegetables, ready baskets, deliveries and event/catering inquiries in Rampurhat, Birbhum. Public deployment: https://sokal-bela.vercel.app/
 
-> **Deployment status:** The secure email OTP and admin migration is developed on a feature branch. It is not production-ready until the deployment environment is configured, the pull request is reviewed, and live end-to-end checks are completed.
-
 ## Stack
 
-- **Frontend:** Vanilla HTML5, CSS3, JavaScript; Firebase browser SDK for Firestore and phone/password legacy login.
-- **Backend (Vercel):** Node.js 24 serverless functions in \`api/\`.
-- **Database and identity:** Firebase Firestore and Firebase Authentication. Server functions use \`firebase-admin\`.
-- **Authentication:** Firebase email/password; Firebase sends password reset emails.
-- **Other services:** Optional Razorpay Cloud Functions (online checkout is currently disabled); WhatsApp link-based ordering.
-- **Build:** \`node build.js\` copies public assets into \`dist/\`, with server/admin legacy assets excluded. Vercel uses \`vercel.json\`; Firebase Hosting is a legacy alternative and does not automatically provide the new Vercel OTP APIs.
-- **CI:** \`.github/workflows/storefront-checks.yml\` runs lint, smoke scripts, build, and checks for public admin asset leakage.
+- **Frontend:** Vanilla HTML5, CSS3 and JavaScript.
+- **Backend (Vercel):** Node.js 24 serverless functions in `api/`.
+- **Database:** Neon PostgreSQL. SQL files are in `db/`, applied by hand in the order schema, seed, phase2, phase5-operations, phase3, phase6, phase7, phase8, phase9.
+- **Sign-in:** phone and password accounts stored in Neon.
+- **Other services:** Cashfree payments, Resend email, WhatsApp link-based ordering.
+- **Build:** `node build.js` copies public assets into `dist/`. Vercel uses `vercel.json`.
 
 ## Run
 
@@ -29,13 +26,13 @@ npm run build
 npm start
 \`\`\`
 
-The storefront is at http://localhost:3000. The isolated operations portal is at http://localhost:3000/secure-admin-portal.
+The storefront is at http://localhost:3000. The contact form needs `DATABASE_URL`; the other shop APIs run on Vercel.
 
-The contact form and operations portal **require** a configured Firebase Admin service account and email provider. The browser and server Firebase configurations must refer to the same Firebase project. Local service-account credentials stay in \`.env\` (which is ignored by Git); do not commit them.
+Never commit `.env` or database URLs.
 
-## Admin authentication
+## Admin
 
-Admin and customer sign-in use Firebase email/password. Admin access also requires an allowlisted email and a server-set Firebase admin claim. See [PASSWORD-LOGIN-SETUP.md](PASSWORD-LOGIN-SETUP.md) for preview setup, account migration, and acceptance checks. `OTP_HASH_SECRET` is still required to hash admin session identifiers.
+`/admin` and `/neon-admin` are the dashboards. Messages from the contact form appear under Enquiries in `/neon-admin` (see [db/phase9.sql](db/phase9.sql)).
 
 ## Gatepass, scheduling and gifts
 
@@ -51,22 +48,14 @@ The main SPA \`index.html\` contains Home, Products, Cart/Checkout, My Orders, O
 
 ## API routes
 
-Vercel: \`GET /api/health\`, \`GET /api/products\` (currently a safe fallback), \`POST /api/auth/request-otp\`, \`POST /api/auth/verify-otp\`, \`POST /api/auth/session\`, \`POST /api/auth/logout\`, \`POST /api/inquiry\`, \`GET/PATCH/POST/DELETE /api/admin-data\` (action-scoped and protected), and \`GET /api/secure-admin-portal\` (login page). Other \`/api/*\` routes default to 404.
-
-The local mock server also retains development-only product, order, bulk-request, review and payment endpoints. Consult \`local-server.js\` before using these; mock responses are not production records. Firebase Cloud Functions in \`backend/functions/index.js\` retain optional payment routes: \`create-payment-order\`, \`verify-payment\`, \`payment-status\`, \`razorpay-webhook\`, \`products\`, and \`health\`.
+`/api/v2/*` serves the shop, accounts, orders, payments and admin. Also: `POST /api/inquiry` (contact form), `POST /api/cashfree-webhook` and `GET /api/health`. Other `/api/*` routes return 404.
 
 ## Deployment and security notes
 
-- Deploy a preview first and follow the password-login acceptance steps before reviewing the pull request.
-- Deploy the updated \`firestore.rules\` to Firebase. Existing legacy administrator custom claims and profile roles may require an intentional migration; no automatic privilege escalation is allowed.
-- Do not put Firebase Admin service-account JSON, email API keys, OTP HMAC secrets, or payment secrets into browser code.
-- The Firebase **web** API key in \`config/firebase-public.js\` is public by design. Restrict it in Google Cloud/Firebase settings as appropriate.
-- A noindex, unlinked URL is **not a security boundary**. Every sensitive operation is gated on the server.
-- The admin dashboard currently reads up to 250 records per collection. Totals and trend percentages are **sample-based** when datasets exceed that limit.
-- The product manager currently accepts validated HTTPS image URLs. Server-side image uploads and storage workflow are still pending.
-- Real email delivery, live order write/read, payments, and Lighthouse/mobile accessibility must be tested in a connected staging or production environment before release.
-
-See \`IMPLEMENTATION-REPORT.md\` for the audit, change summary and manual test checklist.
+- Test on a preview deployment before merging.
+- Run any new file in `db/` on Neon before deploying the code that needs it.
+- Keep database, email and payment secrets in Vercel environment variables, never in browser code.
+- A noindex, unlinked URL is **not a security boundary**. Every sensitive operation is checked on the server.
 
 ## Fresh Bazar and Partner Store
 
@@ -81,7 +70,7 @@ The home page opens in Fresh Vegetables. On a Vercel Preview deployment, open th
 
 The eight sample products span Beauty & Health, Home & Kitchen, and Other Everyday Items. Select Other Everyday Items to browse Sports & Fitness or Gardening. Sample prices, stock and delivery windows are illustrative. The Amazon and Flipkart sample links have no affiliate tracking. Before launch, check each listing, replace the samples with your products and approved affiliate links, and confirm who fulfills each Meesho item. Change `sample` to `false` on verified listings. Set `ENABLE_PARTNER_STORE_PUBLIC` in `config/commerce.mjs` to `true` in a separate release when ready.
 
-Replace **`src/data/partnerProducts.js`** with the generator’s complete export and review the change in GitHub. Each row has one unique ID. The category and group filters reflect the products in the catalogue. Set `nonElectric: true` only after checking the item, and set `subcategory` to `Sports & Fitness` or `Gardening` for Other Everyday Items. Older device drafts can be reviewed in the generator before they appear in the shop. `tags` support both languages, `discountPercent` is derived, and `supplierCode` is private. The build writes only shopper fields to `dist/public/partner-catalog.json`. Once the deployed catalogue contains private references, an exact export also requires your existing operations-portal sign-in or selecting the matching private source file in the generator. Local previews and copy do not update Firebase, GitHub or a deployment.
+Replace **`src/data/partnerProducts.js`** with the generator’s complete export and review the change in GitHub. Each row has one unique ID. The category and group filters reflect the products in the catalogue. Set `nonElectric: true` only after checking the item, and set `subcategory` to `Sports & Fitness` or `Gardening` for Other Everyday Items. Older device drafts can be reviewed in the generator before they appear in the shop. `tags` support both languages, `discountPercent` is derived, and `supplierCode` is private. The build writes only shopper fields to `dist/public/partner-catalog.json`. Once the deployed catalogue contains private references, an exact export also requires selecting the matching private source file in the generator. Local previews and copy do not update Firebase, GitHub or a deployment.
 
 For acceptance, inspect a Meesho order draft in WhatsApp before sending it. Check the number, names, product ID, quantity and address. Check an Amazon or Flipkart link opens the matching retailer in a new tab. In the fresh drawer, try subtotals below ₹200, from ₹200 to ₹299.99, and at ₹300. Free delivery requires an address within 5 km. The store confirms distance and any other fee with the customer.
 

@@ -52,7 +52,5 @@ jobs:
           name: phase1-full-updated-files
           path: |
             index.html
-            firestore.rules
-            api/admin-data.js
-            api/secure-admin-portal.js
+            api/inquiry.js
           if-no-files-found: error

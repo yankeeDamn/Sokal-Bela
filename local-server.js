@@ -1,5 +1,5 @@
 // Local Development Server for Sokal Bela
-// This runs the API locally for testing without Firebase emulator
+// This runs the API locally for testing without cloud services
 
 const express = require('express');
 const cors = require('cors');
@@ -30,12 +30,8 @@ app.use(limiter);
 
 // All new authentication APIs are same-origin; permissive CORS is not enabled.
 app.use(express.json());
-// Vercel-compatible handlers so the same OTP path can be exercised locally.
-app.all('/api/auth/:action', (req, res) => {
-  return require('./api/auth/[action].js')(req, res);
-});
-app.all('/api/admin-data', (req, res) => require('./api/admin-data.js')(req, res));
-app.get('/secure-admin-portal', (req, res) => require('./api/secure-admin-portal.js')(req, res));
+// Vercel-compatible handler for the contact form (needs DATABASE_URL).
+app.all('/api/inquiry', (req, res) => require('./api/inquiry.js')(req, res));
 app.use((req, res, next) => {
   if (/^\/(?:admin(?:\.html|\.js)?|admin\/|api\/admin\/|lib\/|backend\/|scripts\/|node_modules\/|\.github\/)/.test(req.path))
     return res.status(404).send('Not found');
@@ -61,8 +57,6 @@ let products = [
 
 let orders = [];
 let orderCounter = 100;
-
-// Legacy mock sign-in removed: use /api/auth/request-otp and /api/auth/verify-otp.
 
 // ===== PRODUCT ENDPOINTS =====
 app.get('/api/products', (req, res) => {
@@ -177,7 +171,7 @@ app.get('/api/orders/:userId', (req, res) => { return res.status(403).json({ err
   }
 });
 
-// Admin endpoints are provided only by /api/admin-data with a verified session.
+// Admin endpoints are served by /api/v2/manage and /api/v2/admin in production.
 
 // ===== REVIEW ENDPOINTS =====
 app.post('/api/products/:productId/reviews', (req, res) => {
@@ -239,7 +233,7 @@ app.post('/api/notify/sms', (req, res) => { return res.status(501).json({ error:
 });
 
 // ===== PAYMENT ENDPOINTS =====
-// In-memory payment records for local dev (Firestore is used in production).
+// In-memory payment records for local dev only.
 let payments = [];
 
 app.post('/api/create-payment-order', async (req, res) => {
@@ -420,8 +414,6 @@ app.get('/api/health', (req, res) => {
     status: 'Server is running',
     timestamp: new Date().toISOString(),
     endpoints: [
-      'POST /api/auth/request-otp',
-      'POST /api/auth/verify-otp',
       'GET /api/products',
       'GET /api/products/:id',
       'POST /api/orders',

@@ -104,10 +104,7 @@ export function QuickAdminGenerator(snapshot, storage, saveDraft) {
   async function exportBase() {
     if (!snapshot.privateReferences) return snapshot.products;
     if (fields.baseline.files[0]) return readAuthorFile(await fields.baseline.files[0].text(), snapshot);
-    const response = await fetch('/api/admin-data?action=partner-catalog', { credentials: 'same-origin', cache: 'no-store' });
-    if (!response.ok) throw new Error('To keep existing supplier codes, select your current catalogue file above or sign in at /secure-admin-portal.');
-    const { products } = await response.json();
-    return readAuthorFile(sourceCode(products), snapshot);
+    throw new Error('To keep existing supplier codes, select your current catalogue file above.');
   }
   copy.onclick = async () => {
     error.textContent = ''; status.textContent = ''; manual.hidden = true;
